@@ -1,14 +1,16 @@
 package FreeScore::Forms::FreeStyle::Division;
 use FreeScore;
 use FreeScore::Forms::Division;
+use FreeScore::Forms::FreeStyle;
 use FreeScore::Forms::WorldClass;
 use FreeScore::Forms::WorldClass::Division;
 use JSON::XS;
-use List::Util qw( min reduce shuffle );
+use List::Util qw( first min reduce shuffle );
 use List::MoreUtils qw( all first_index last_index minmax part );
 use Data::Structure::Util qw( unbless );
 use File::Slurp qw( read_file );
 use Math::Utils qw( ceil );
+use Try::Tiny;
 use base qw( FreeScore::Forms::Division Clone );
 use Data::Dumper;
 
@@ -112,24 +114,6 @@ sub current_athlete {
 	my $athlete = $self->{ athletes }[ $i ];
 
 	return $athlete;
-}
-
-# ============================================================
-sub edit_athletes {
-# ============================================================
-	my $self     = shift;
-	my $edits    = shift;
-	my $athletes = [];
-	foreach my $i ( 0 .. $#$edits ) {
-		my $edit  = $edits->[ $i ];
-		my $j     = $edit->{ order };
-		my $found = $j > 0 && $j < @{ $self->{ athletes }} ? $self->{ athletes }[ $j ] : undef;
-		my $entry = $found ? $found : {};
-
-		$entry->{ name } = $edit->{ name };
-		push @$athletes, $entry;
-	};
-	$self->{ athletes } = $athletes;
 }
 
 # ============================================================
@@ -265,6 +249,24 @@ sub calculate_scores {
 }
 
 # ============================================================
+sub edit_athletes {
+# ============================================================
+	my $self     = shift;
+	my $edits    = shift;
+	my $athletes = [];
+	foreach my $i ( 0 .. $#$edits ) {
+		my $edit  = $edits->[ $i ];
+		my $j     = $edit->{ order };
+		my $found = $j > 0 && $j < @{ $self->{ athletes }} ? $self->{ athletes }[ $j ] : undef;
+		my $entry = $found ? $found : {};
+
+		$entry->{ name } = $edit->{ name };
+		push @$athletes, $entry;
+	};
+	$self->{ athletes } = $athletes;
+}
+
+# ============================================================
 sub enrich_athletes_with_recognized_scores {
 # ============================================================
 	my $self       = shift;
@@ -284,6 +286,32 @@ sub enrich_athletes_with_recognized_scores {
 
 		$athlete->{ info }{ recognized } = $recognized;
 	}
+}
+
+# ============================================================
+sub file {
+# ============================================================
+	my $self = shift;
+
+	return $self->{ file } if( $self->{ file } && -e $self->{ file });
+
+	my $divid   = $self->{ name };
+	my $path    = $self->{ file };
+	my @path    = split /\//, $path;
+	my $file    = pop @path || sprintf( "div.%s.txt", $divid );
+	my $rname   = pop @path;
+	my $subdir  = pop @path || $FreeScore::Forms::FreeStyle::SUBDIR;
+	my $dbname  = pop @path || 'test';
+	my $subpath = join( '/', $FreeScore::PATH, $dbname, $subdir );
+
+	opendir my $dh, $subpath or die "Can't open sub path '$subpath' while reading $file $!";
+	my $rings = [ grep { /^(?:ring\d{2}|staging)$/ } readdir $dh ];
+	closedir $dh;
+
+	my $found = first { -e "$subpath/$_/$file" } @$rings;
+	die "File '$file' not found $!" unless $found;
+
+	return $found;
 }
 
 # ============================================================
@@ -353,16 +381,16 @@ sub is_mixed {
 # ============================================================
 sub mixed_recognized {
 # ============================================================
-	my $self       = shift;
-	my $divid      = $self->{ name };
-	my $path       = $self->{ file };
-	my @path       = split /\//, $path;
-	my $file       = pop @path;
-	my $rname      = pop @path;
-	my $subdir     = pop @path;
-	my $tournament = pop @path;
+	my $self   = shift;
+	my $divid  = $self->{ name };
+	my $path   = $self->{ file };
+	my @path   = split /\//, $path;
+	my $file   = pop @path;
+	my $rname  = pop @path;
+	my $subdir = pop @path;
+	my $dbname = pop @path;
 
-	$path = join( '/', $FreeScore::PATH, $tournament, $FreeScore::Forms::WorldClass::SUBDIR, $rname );
+	$path = join( '/', $FreeScore::PATH, $dbname, $FreeScore::Forms::WorldClass::SUBDIR, $rname );
 	my $worldclass = new FreeScore::Forms::WorldClass::Division( $path, $divid );
 
 	return $worldclass;
@@ -649,19 +677,30 @@ sub previous_round {
 # ============================================================
 sub read {
 # ============================================================
-	my $self = shift;
-	my $json = new JSON::XS();
+	my $self     = shift;
+	my $json     = new JSON::XS();
+	my $file     = $self->file();
+	my @lines    = split /\n/, $contents;
 
-	my $contents  = read_file( $self->{ file } ) or die "Database Read Error: Can't read '$self->{ file }' $!";
-	my $data      = bless $json->decode( $contents ), 'FreeScore::Forms::FreeStyle::Division';
+	if( $lines[ 0 ] =~ /^#/ ) {
+		my $data = FreeScore::UDB::read( $file );
+	} else {
+		try {
+			my $contents = read_file( $file ) or die "Database Read Error: Can't read '$file' $!";
+			my $data     = $json->decode( $contents );
+
+		} catch {
+			die "DATABASE ERROR: File '$file' is not UDB format nor JSON format $!";
+		}
+	}
 	$self->{ $_ } = $data->{ $_ } foreach (keys %$data);
 
 	$self->{ current } ||= 0;
 	$self->{ judges }  ||= 5; # Default value
 	$self->{ places }  ||= [ { place => 1, medals => 1 }, { place => 2, medals => 1 }, { place => 3, medals => 2 } ];
 	$self->{ state }   ||= 'score';
-	$self->{ file }    = $self->{ file };
-	$self->{ path }    = $self->{ file }; $self->{ path } =~ s/\/.*$//;
+	$self->{ file }    = $file;
+	$self->{ path }    = $file; $self->{ path } =~ s/\/.*$//;
 
 	foreach my $i ( 0 .. $#{ $self->{ athletes }}) {
 		my $athlete = $self->{ athletes }[ $i ];
