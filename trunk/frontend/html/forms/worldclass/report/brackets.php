@@ -175,7 +175,9 @@ h2, h3 {
 					}
 				},
 				results : {
-					table : division => {
+					table : ( division, group ) => {
+						const named  = { ro8: 'Quarter-Finals', ro4: 'Semi-Finals', ro2: 'Finals' };
+
 						if( <?= $divid === null ? 'false' : "division.name != '{$divid}'" ?> ) { return; }
 						if( <?= $ring  == 'staging' || $ring === null ? 'false' : "division.ring != {$ring}" ?> ) { return; }
 						if( division.ring == 'staging' ) { return; }
@@ -184,16 +186,18 @@ h2, h3 {
 						let summary   = `<h3>${division.name.toUpperCase()}: ${division.description}</h3>\n<div><div class="ring"><h4>Ring ${division.ring}</h4></div><div class="staging">${calltime}<br>${starttime}</div></div>`;
 						let tables    = [];
 						let n         = division.athletes.length;
-						let rounds    = division.rounds.map( code => { return { code, name: FreeScore.round.name[ code ]}; });
+						let rounds    = division.rounds.map( code => { let n = parseInt( code.replace( /^ro/i, '' )); return { code, name: code in named ? named[ code ] : `Round of ${2**n}`}; });
 						let letter    = division.description.match( /group/i ) ? division.name.at( -1 ).toUpperCase() : '';
 						
 						// ============================================================
 						// SINGLE ELIMINATION BRACKET TREE
 						// ============================================================
 						if( rounds.find( round => round.code.match( /^ro/ ))) {
-							let header = $( '<h4 style="margin-top: 2em;">Bracket</h4>' );
+							const lister = new Intl.ListFormat( 'en', { style: 'long', type: 'conjunction' });
+							let header = letter ? $( `<h4 style="margin-top: 2em;">Group Stage Bracket for Group ${letter}</h4><p>This division has been split into ${group.length} group brackets: ${lister.format( group.map( div => div.name.toUpperCase()))}. Group stage brackets feed into the Final stage bracket for overall division placement.</p>` ) : $( '<h4 style="margin-top: 2em;">Bracket</h4>' );
 							let table  = $( '<table width="100%" />' );
 							let thead  = $( '<thead />' );
+							let tfoot  = $( '<thead />' );
 							let tbody  = $( '<tbody />' );
 							let first  = rounds.find( round => round.code.match( /^ro/ ) && division.order?.[ round.code ]);
 							let size   = parseInt( first?.code?.replace( /^ro/, '' ));
@@ -204,15 +208,15 @@ h2, h3 {
 
 							for( let i = 0; i < cols; i++ ) {
 								if( i < cols - 1 ) {
-									let round = rounds[ i ];
-									let forms = { count: division.forms[ round.code ].length, label: division.forms[ round.code ].map( x => { return x.match( /^draw/i ) ? 'Draw' : x; }).join( ', ' )};
-									let id    = `${division.name}-${round.code}`;
-									let th    = $( `<td class="cell${cols} th" id="${id}"><b>${round.name}</b><br>${forms.count} form${forms.count == 1 ? '' : 's'}: ${forms.label}</td>` );
+									let round   = rounds[ i ];
+									let forms   = { count: division.forms[ round.code ].length, label: division.forms[ round.code ].map( x => { return x.match( /^draw/i ) ? 'Draw' : x; }).join( ', ' )};
+									let id      = `${division.name}-${round.code}`;
+									let th      = $( `<td class="cell${cols} th" id="${id}"><b>${letter ? 'Group ' : ''}${round.name}</b><br>${forms.count} form${forms.count == 1 ? '' : 's'}: ${forms.label}</td>` );
 									tr.append( th );
 								} else {
-									let place = letter ? `Winner of Group ${letter}` : 'First Place';
+									let place = letter ? `<b>Winner of Group ${letter}</b><br>Advances to Final Stage` : '<b>First Place</b>';
 									let id    = `${division.name}-1st-place`;
-									let th    = $( `<td class="cell${cols} th" id="${id}"><b>${place}</b><br></td>` );
+									let th    = $( `<td class="cell${cols} th" id="${id}">${place}</td>` );
 									tr.append( th );
 								}
 							}
@@ -229,6 +233,21 @@ h2, h3 {
 							}
 
 							table.append( thead, tbody );
+
+							if( letter ) {
+								let tr = $( '<tr />' );
+								let ddepth = Math.ceil( Math.log( group.length ) / Math.log( 2 )) + 3;
+								for( let i = 0; i < cols; i++ ) {
+									let di      = 2**(ddepth - i);
+									let dcode   = `ro${di}`;
+									let dround  = { code: dcode, name: dcode in named ? named[ dcode ] : `Round of ${di}` };
+									let dstr    = letter ? `<br><span class="text-small text-light">Division ${dround.name}</class>` : ''
+									let th      = $( `<td class="cell${cols} th">${dstr}</td>` );
+									tr.append( th );
+								}
+								tfoot.append( tr );
+								table.append( tfoot );
+							}
 
 							display.bracket.tree( division, table, cols, rows );
 
@@ -268,16 +287,25 @@ h2, h3 {
 						});
 
 						// Placement table
-						let table = $( '<table class="table" style="position: relative; left: 66.6%; right: 0; width: 33.3%"/>' );
-						let thead = $( '<thead />' );
-						let tbody = $( '<tbody />' );
-						let group = division.athletes.reduce(( group, athlete ) => group && athlete.name.match( /^Winner of/i ), true );
+						let table   = $( '<table class="table" style="position: relative; left: 66.6%; right: 0; width: 33.3%"/>' );
+						let thead   = $( '<thead />' );
+						let tbody   = $( '<tbody />' );
 
 						thead.append( '<tr><th class="order">Place</th><th>Name</th></tr>' );
-						tbody.append( '<tr><td class="order">1st</td><td>&nbsp;</td></tr>' );
-						tbody.append( '<tr><td class="order">2nd</td><td>&nbsp;</td></tr>' );
-						if( n > 2 || group ) { tbody.append( '<tr><td class="order">3rd</td><td>&nbsp;</td></tr>' ); }
-						if( n > 3 || group ) { tbody.append( '<tr><td class="order">3rd</td><td>&nbsp;</td></tr>' ); }
+
+						if( letter ) {
+							tbody.append( '<tr><td class="order">Advances</td><td>&nbsp;</td></tr>' );
+							if( group.length == 2 ) {
+								tbody.append( '<tr><td class="order">3nd</td><td>&nbsp;</td></tr>' );
+							}
+
+						} else {
+							tbody.append( '<tr><td class="order">1st</td><td>&nbsp;</td></tr>' );
+							tbody.append( '<tr><td class="order">2nd</td><td>&nbsp;</td></tr>' );
+							if( n > 2 ) { tbody.append( '<tr><td class="order">3rd</td><td>&nbsp;</td></tr>' ); }
+							if( n > 3 ) { tbody.append( '<tr><td class="order">3rd</td><td>&nbsp;</td></tr>' ); }
+
+						}
 						tbody.append( '<tr><td class="order">&nbsp;</td><td>&nbsp;</td></tr>' );
 
 						table.append( thead, tbody );
@@ -296,7 +324,20 @@ h2, h3 {
 					read : update => {
 						let divisions = update.divisions.sort(( a, b ) => a.name.localeCompare( b.name ));
 						$( '#report-tabular' ).empty();
-						divisions.forEach( division => { display.results.table( division ); });
+						divisions.forEach( division => { 
+							let isgroup  = division.description.match( /group/i ) && division.name.match( /\w$/ );
+							let letter   = isgroup ? division.name.at( -1 ).toUpperCase() : '';
+							let groupdiv = division.name.slice( 0, -1 );
+							let group    = isgroup ? divisions.reduce(( acc, cur ) => { 
+								let regex = new RegExp( groupdiv, 'i' );
+								if( cur.name.match( regex )) { 
+									acc.push( cur ); 
+								}
+								return acc;
+							}, []) : null;
+							if( group ) group.sort(( a, b ) => { return a.name.localeCompare( b.name ); });
+							display.results.table( division, group ); 
+						});
 					}
 				}
 			};
