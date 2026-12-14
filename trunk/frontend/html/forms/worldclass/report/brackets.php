@@ -194,8 +194,9 @@ h2, h3 {
 						// ============================================================
 						if( rounds.find( round => round.code.match( /^ro/ ))) {
 							const lister = new Intl.ListFormat( 'en', { style: 'long', type: 'conjunction' });
-							let runnerup = letter && group.length == 2 ? ` The Group ${letter} runner-up is awarded 3rd place in the division.` : '';
-							let header   = letter ? $( `<h4 style="margin-top: 2em;">Group Stage Bracket for Group ${letter}</h4><p>This division has been split into ${group.length} groups: ${lister.format( group.map( div => div.name.toUpperCase()))}. Group stage brackets feed into the Final stage bracket for overall division placement.${runnerup}</p>` ) : $( '<h4 style="margin-top: 2em;">Bracket</h4>' );
+							let runnerup = letter && group.length == 2 ? ` The Group ${letter} runner-up is awarded 3rd place overall in the division.` : '';
+							let header   = $( `<h4>Bracket</h4>` );
+							let gbracket = letter ? $( `<h4>Group ${letter} Instructions</h4><p>This division has been split into ${group.length} groups: ${lister.format( group.map( div => div.name.toUpperCase()))}. The winner of this bracket advances to the Top ${group.length} Bracket ${group.length == 2 ? 'to compete for the gold and silver medal.' : 'to determine overall division placement.'}${runnerup}</p>` ) : '';
 							let table    = $( '<table width="100%" />' );
 							let thead    = $( '<thead />' );
 							let tfoot    = $( '<thead />' );
@@ -215,7 +216,7 @@ h2, h3 {
 									let th      = $( `<td class="cell${cols} th" id="${id}"><b>${letter ? 'Group ' : ''}${round.name}</b><br>${forms.count} form${forms.count == 1 ? '' : 's'}: ${forms.label}</td>` );
 									tr.append( th );
 								} else {
-									let place = letter ? `<b>Winner of Group ${letter}</b><br>Advances to Final Stage` : '<b>First Place</b>';
+									let place = letter ? `<b>Winner of Group ${letter}</b><br>Advances to Top ${group.length} Bracket` : '<b>First Place</b>';
 									let id    = `${division.name}-1st-place`;
 									let th    = $( `<td class="cell${cols} th" id="${id}">${place}</td>` );
 									tr.append( th );
@@ -253,6 +254,9 @@ h2, h3 {
 							display.bracket.tree( division, table, cols, rows );
 
 							tables.push( header, table );
+							if( letter ) {
+								tables.push( gbracket );
+							}
 						}
 
 						// ============================================================
@@ -261,7 +265,7 @@ h2, h3 {
 						rounds.forEach( round => {
 							if( ! division.order?.[ round.code ]) { return; }
 
-							let header = $( '<h4>Participation/Call List</h4>' );
+							let header = $( '<h4 style="margin-top: 2em;">Participation/Call List</h4>' );
 							let table = $( '<table width="100%" />' );
 							let thead = $( '<thead />' );
 							let tbody = $( '<tbody />' );
@@ -297,7 +301,7 @@ h2, h3 {
 						if( letter ) {
 							tbody.append( '<tr><td class="order">Advances</td><td>&nbsp;</td></tr>' );
 							if( group.length == 2 ) {
-								tbody.append( '<tr><td class="order">3nd</td><td>&nbsp;</td></tr>' );
+								tbody.append( '<tr><td class="order">3rd</td><td>&nbsp;</td></tr>' );
 							}
 
 						} else {
