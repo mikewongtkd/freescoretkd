@@ -194,17 +194,18 @@ h2, h3 {
 						// ============================================================
 						if( rounds.find( round => round.code.match( /^ro/ ))) {
 							const lister = new Intl.ListFormat( 'en', { style: 'long', type: 'conjunction' });
-							let header = letter ? $( `<h4 style="margin-top: 2em;">Group Stage Bracket for Group ${letter}</h4><p>This division has been split into ${group.length} group brackets: ${lister.format( group.map( div => div.name.toUpperCase()))}. Group stage brackets feed into the Final stage bracket for overall division placement.</p>` ) : $( '<h4 style="margin-top: 2em;">Bracket</h4>' );
-							let table  = $( '<table width="100%" />' );
-							let thead  = $( '<thead />' );
-							let tfoot  = $( '<thead />' );
-							let tbody  = $( '<tbody />' );
-							let first  = rounds.find( round => round.code.match( /^ro/ ) && division.order?.[ round.code ]);
-							let size   = parseInt( first?.code?.replace( /^ro/, '' ));
-							let depth  = Math.ceil( Math.log( size ) / Math.log( 2 ));
-							let rows   = (size * 2) - 1;
-							let cols   = depth + 1;
-							let tr     = $( '<tr />' );
+							let runnerup = letter && group.length == 2 ? ` The Group ${letter} runner-up is awarded 3rd place in the division.` : '';
+							let header   = letter ? $( `<h4 style="margin-top: 2em;">Group Stage Bracket for Group ${letter}</h4><p>This division has been split into ${group.length} groups: ${lister.format( group.map( div => div.name.toUpperCase()))}. Group stage brackets feed into the Final stage bracket for overall division placement.${runnerup}</p>` ) : $( '<h4 style="margin-top: 2em;">Bracket</h4>' );
+							let table    = $( '<table width="100%" />' );
+							let thead    = $( '<thead />' );
+							let tfoot    = $( '<thead />' );
+							let tbody    = $( '<tbody />' );
+							let first    = rounds.find( round => round.code.match( /^ro/ ) && division.order?.[ round.code ]);
+							let size     = parseInt( first?.code?.replace( /^ro/, '' ));
+							let depth    = Math.ceil( Math.log( size ) / Math.log( 2 ));
+							let rows     = (size * 2) - 1;
+							let cols     = depth + 1;
+							let tr       = $( '<tr />' );
 
 							for( let i = 0; i < cols; i++ ) {
 								if( i < cols - 1 ) {
@@ -236,7 +237,7 @@ h2, h3 {
 
 							if( letter ) {
 								let tr = $( '<tr />' );
-								let ddepth = Math.ceil( Math.log( group.length ) / Math.log( 2 )) + 3;
+								let ddepth = Math.ceil( Math.log( group.length ) / Math.log( 2 )) + cols - 1;
 								for( let i = 0; i < cols; i++ ) {
 									let di      = 2**(ddepth - i);
 									let dcode   = `ro${di}`;
