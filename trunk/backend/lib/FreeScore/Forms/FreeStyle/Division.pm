@@ -29,7 +29,6 @@ my %decision_rank = ( withdraw => 1, disqualify => 2 );
 #
 # +- athletes[]
 #    +- name
-#    +- info
 #    +- adjusted
 #       +- round{}
 #          +- technical
@@ -318,7 +317,7 @@ sub enrich_athletes_with_recognized_scores {
 		my $score      = $worldclass->{ athletes }[ $i ]{ scores }{ $round };
 		my $recognized = { map { ( $_ => $score->{ $_ })} (qw( adjusted allscore )) };
 
-		$athlete->{ info }{ recognized } = $recognized;
+		$athlete->{ recognized } = $recognized;
 	}
 }
 
@@ -384,7 +383,7 @@ sub from_json {
 #*
 	my $class = shift;
 	my $data  = shift;
-	_normalize_presentation_scores( $data );
+	_normalize_athletes( $data );
 	return bless $data, $class;
 }
 
@@ -732,7 +731,7 @@ sub read {
 		die "Database Read Error: Unknown division format in '$file'\n";
 	}
 	die "Database Read Error: Missing athlete array in '$file'\n" unless ref $data->{ athletes } eq 'ARRAY';
-	_normalize_presentation_scores( $data );
+	_normalize_athletes( $data );
 	$self->{ $_ } = $data->{ $_ } foreach keys %$data;
 
 	$self->{ judges }  ||= 5;
@@ -895,10 +894,11 @@ sub write {
 }
 
 # ============================================================
-sub _normalize_presentation_scores {
+sub _normalize_athletes {
 # ============================================================
 	my $division = shift;
 	foreach my $athlete ( @{ $division->{ athletes } || [] }) {
+		FreeScore::Forms::FreeStyle::UFS::flatten_athlete_info( $athlete );
 		foreach my $scores ( values %{ $athlete->{ scores } || {} }) {
 			_normalize_presentation_score( $_ ) foreach @{ $scores || [] };
 		}
@@ -957,8 +957,8 @@ sub _compare_mixed {
 	my $n         = $freestyle->{ judges } || 1;
 	my $round     = 'finals';
 
-	my $i = { freestyle => $freestyle->{ athletes }[ $a ], recognized => $freestyle->{ athletes }[ $a ]{ info }{ recognized }};
-	my $j = { freestyle => $freestyle->{ athletes }[ $b ], recognized => $freestyle->{ athletes }[ $b ]{ info }{ recognized }};
+	my $i = { freestyle => $freestyle->{ athletes }[ $a ], recognized => $freestyle->{ athletes }[ $a ]{ recognized }};
+	my $j = { freestyle => $freestyle->{ athletes }[ $b ], recognized => $freestyle->{ athletes }[ $b ]{ recognized }};
 	$i->{ total } = _real( $i->{ recognized }{ adjusted }{ total }) + _real( $i->{ freestyle }{ adjusted }{ $round }{ total });
 	$j->{ total } = _real( $j->{ recognized }{ adjusted }{ total }) + _real( $j->{ freestyle }{ adjusted }{ $round }{ total });
 	$i->{ tb1 }   = _real( $i->{ freestyle }{ adjusted }{ total });

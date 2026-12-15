@@ -737,7 +737,7 @@ sub handle_registration_import {
 				my ($description, $draw)       = FreeScore::Registration::USAT::description( $subevent, $key );
 				my $round                      = 'prelim'; if( @$athletes <= 8 ) { $round = 'finals'; } elsif( @$athletes < 20 ) { $round = 'semfin'; }
 				my $division                   = $progress->create_division( $divid ); 
-				$division->{ athletes }        = [ shuffle map { { name => join( " ", map { ucfirst } split /\s+/, $_->{ first }) . ' ' . uc( $_->{ last }), info => { state => $_->{ state }} }} @$athletes ];
+				$division->{ athletes }        = [ shuffle map { { name => join( " ", map { ucfirst } split /\s+/, $_->{ first }) . ' ' . uc( $_->{ last }), state => $_->{ state } }} @$athletes ];
 				$division->{ current }         = 0;
 				$division->{ description }     = $description;
 				$division->{ judges }          = 5;

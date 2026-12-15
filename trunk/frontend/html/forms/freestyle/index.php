@@ -143,7 +143,9 @@
 				},
 				athlete: function( athlete ) {
 					$( '.athlete .name' ).html( athlete.display.name() );
-					if( defined( athlete.info( 'flag' ))) { $( '.athlete .flag' ).html( html.img.clone().attr({ src: '../../images/flags/' + athlete.info( 'flag' ) })); }
+					const flag = athlete.flag();
+					$( '.athlete .flag' ).empty();
+					if( flag ) { $( '.athlete .flag' ).append( html.img.clone().attr({ src: '../../images/flags/' + flag })); }
 					$( '.score' ).removeClass( 'score-decision' ).empty();
 					$( '.judge' ).empty();
 				},

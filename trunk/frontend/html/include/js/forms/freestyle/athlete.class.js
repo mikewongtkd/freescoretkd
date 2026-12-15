@@ -12,11 +12,7 @@ function Athlete( athlete ) {
 	this.id       = () => { return athlete.id; };
 	this.adjusted = ( round ) => { return athlete.adjusted[ round ]; };
 	this.scores   = ( round ) => { if( ! defined( athlete.scores )) { return undefined; } return athlete.scores[ round ]; };
-	this.info     = ( key ) => {
-		if( ! defined( athlete.info )) { return undefined; }
-		if( key in athlete.info ) { return athlete.info[ key ]; }
-		return undefined;
-	};
+	this.flag     = () => athlete.flag;
 
 	this.display = {
 		name : () => {
@@ -48,8 +44,9 @@ function Athlete( athlete ) {
 		deductions:   ( round ) => { return athlete.adjusted[ round ].deductions; },
 		complete:     ( round ) => { return athlete.complete?.[ round ]; },
 		decision: ( round ) => {
+			const code = { withdraw: 'WDR', disqualify: 'DSQ' };
 			const decision = athlete.decision?.[ round ];
-			return decision === 'withdraw' ? 'Withdrawn' : decision === 'disqualify' ? 'Disqualified' : '';
+			return decision in code ? code[ decision ] : '';
 		},
 		judgeComplete: ( round, judge ) => {
 			const score = athlete.scores?.[ round ]?.[ judge ];

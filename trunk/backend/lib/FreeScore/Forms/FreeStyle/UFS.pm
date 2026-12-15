@@ -9,8 +9,18 @@ my %round_index = map { $rounds[$_] => $_ } 0 .. $#rounds;
 my @technical = qw( mft1 mft2 mft3 mft4 mft5 basic );
 my @presentation = qw( creativity harmony energy music );
 my %derived = map { $_ => 1 } qw( athletes file path name ring order pending placements );
-my %athlete_fields = map { $_ => 1 } qw( name info id scores adjusted original complete );
+my %athlete_fields = map { $_ => 1 } qw( name id scores adjusted original complete );
 my $json = JSON::XS->new->canonical->allow_nonref;
+
+sub flatten_athlete_info {
+	my ($athlete) = @_;
+	my $info = delete $athlete->{info};
+	return unless ref $info eq 'HASH';
+	for my $key (keys %$info) {
+		next if $key eq 'info' || $athlete_fields{$key} || exists $athlete->{$key};
+		$athlete->{$key} = $info->{$key};
+	}
+}
 
 sub _decimal {
 	my ($value, $fail, $field) = @_;
@@ -41,14 +51,6 @@ sub decode {
 		my $decoded = eval { $json->decode( $value ) };
 		$fail->("invalid JSON value: $@") if $@;
 		return $decoded;
-	};
-
-	my $apply_athlete_fields = sub {
-		my ($target, $fields) = @_;
-		for my $key (keys %$fields) {
-			$fail->("invalid or duplicate athlete field '$key'") if $athlete_fields{$key} || exists $target->{$key};
-			$target->{$key} = $fields->{$key};
-		}
 	};
 
 	for my $row (split /\r?\n/, $contents) {
@@ -106,13 +108,11 @@ sub decode {
 			if (!defined $id) {
 				$fail->("athlete '$name' is missing from the first round '$first_round'") if $section ne $first_round;
 				$id = $ids_by_name{$name} = @{$data->{athletes}};
-				# Earlier files put the info object itself in this column.
-				my $record = { id => $id, name => $name, info => $fields };
-				if (ref $fields->{info} eq 'HASH') {
-					$record->{info} = delete $fields->{info};
-					$apply_athlete_fields->($record, $fields);
+				flatten_athlete_info($fields);
+				for my $key (keys %$fields) {
+					$fail->("invalid athlete field '$key'") if $athlete_fields{$key};
 				}
-				push @{$data->{athletes}}, $record;
+				push @{$data->{athletes}}, { %$fields, id => $id, name => $name };
 			}
 			$athlete = $data->{athletes}[$id];
 			$fail->("duplicate athlete '$name' in $section") if grep { $_ == $id } @{$data->{order}{$section}};
@@ -187,13 +187,14 @@ sub encode {
 			my @row = ($label);
 			if ($first) {
 				my %fields = map { $_ => $athlete->{$_} } grep { !$athlete_fields{$_} } keys %$athlete;
-				$fields{info} = $athlete->{info} || {};
-				push @row, $json->encode(\%fields) if keys %fields > 1 || keys %{$fields{info}};
+				flatten_athlete_info(\%fields);
+				push @row, $json->encode(\%fields) if keys %fields;
 			}
 			push @lines, join "\t", @row;
+			my $scores_by_round = $athlete->{scores} || {};
 			for my $round (@rounds) {
 				next unless $round eq $section || ($first && !$membership{$id}{$round});
-				my $scores = $athlete->{scores}{$round} || [];
+				my $scores = $scores_by_round->{$round} || [];
 				for my $slot (0 .. $#$scores) {
 					my $score = $scores->[$slot] or next;
 					my $judge = $slot ? "j$slot" : 'r';

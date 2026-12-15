@@ -106,6 +106,13 @@ html, body {
 #athletes {
   height: 600px;
   overflow-y: auto; }
+  #athletes .list-group-item {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5em; }
+  #athletes .athlete-result {
+    margin-left: auto;
+    font-weight: bold; }
 
 .athlete-name {
   position: relative; }

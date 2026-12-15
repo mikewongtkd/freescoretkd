@@ -263,7 +263,7 @@
 							button.off( 'click' ).click(( ev ) => { 
 								sound.next.play(); 
 								$( '#athletes .list-group-item' ).removeClass( 'selected-athlete' ); 
-								$( ev.target ).addClass( 'selected-athlete' ); 
+								$( ev.currentTarget ).addClass( 'selected-athlete' );
 								$( "#navigate-athlete-label" ).html( "Start scoring " + athlete.display.name()); 
 								$( "#navigate-athlete" ).attr({ 'athlete-id' : order[ i ] });
 								$( ".navigate-athlete" ).show(); 
@@ -276,6 +276,11 @@
 						}
 						refresh.navadmin( division );
 						button.append( name );
+						const decision = athlete.score.decision( round );
+						const result = decision || (athlete.score.complete( round ) ? athlete.score.total( round ).toFixed( 2 ) : '');
+						if( result ) {
+							button.append( html.span.clone().addClass( 'athlete-result' ).text( result ) );
+						}
 						$( '#athletes' ).append( button );
 					});
 

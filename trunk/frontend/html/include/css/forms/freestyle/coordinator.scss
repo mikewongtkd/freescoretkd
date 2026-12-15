@@ -79,6 +79,17 @@ html, body {
 #athletes {
 	height: 600px;
 	overflow-y: auto;
+
+	.list-group-item {
+		display: flex;
+		align-items: baseline;
+		gap: 0.5em;
+	}
+
+	.athlete-result {
+		margin-left: auto;
+		font-weight: bold;
+	}
 }
 
 .athlete-name {
