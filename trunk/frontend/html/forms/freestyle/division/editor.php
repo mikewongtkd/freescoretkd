@@ -1,24 +1,10 @@
 <?php
 	include( "../../../include/php/config.php" );
-	$file       = '/usr/local/freescore/data/' . $_GET[ 'file' ];
-	$url        = preg_split( '/\//', $_GET[ 'file' ] );
-	$db         = array_shift( $url );
-	$freestyle  = array_shift( $url );
-	$ring_name  = array_shift( $url );
-	$file_name  = array_shift( $url );
-	$ring       = intval( preg_replace( '/ring/', '', $ring_name ));
-	$setting    = [];
-	$athletes   = [];
-	$division   = [ 'name' => '', 'description' => '' ];
-  $contents   = '';
-  $list       = '';
-
-	if( file_exists( $file )) {
-		$contents = join( "\n", file( $file ));
-		$division = json_decode( $contents );
-		$athletes = array_map( function( $n ) { return $n->name; }, $division->athletes ); 
-		$list     = join( "\n", $athletes );
-	}
+	$path = explode( '/', $_GET[ 'file' ] ?? '' );
+	$filename = array_pop( $path );
+	$ring_name = array_pop( $path );
+	$ring = preg_match( '/^ring(\d+)$/', $ring_name ?? '', $match ) ? intval( $match[1] ) : 'staging';
+	$divid = preg_match( '/^div\.(.+)\.txt$/', $filename, $match ) ? $match[1] : null;
 ?>
 <html>
 	<head>
@@ -53,7 +39,7 @@
 			var athletes = {};
 			$( function() {
 				athletes = { textarea : document.getElementById( 'athletes' ) };
-				athletes.editor = CodeMirror.fromTextArea( athletes.textarea, { lineNumbers: true, mode : 'freescore' });
+				athletes.editor = CodeMirror.fromTextArea( athletes.textarea, { lineNumbers: true, mode : 'freescore', readOnly: true });
 				athletes.editor.setSize( '100%', '480' );
 				athletes.editor.on( "focus", ( ev ) => { $( ".collapse.in" ).collapse( 'hide' ); });
 				athletes.doc    = athletes.editor.getDoc();
@@ -62,6 +48,8 @@
 			});
 
 			var init = {};
+			var division = { name: '', description: '', judges: 5, athletes: [] };
+			division.summary = function() { return this.name + ' ' + this.description; };
 		</script>
 		<style>
 .btn-no-border {
@@ -85,12 +73,12 @@
 					<h4 class="panel-title" id="panel-title">List of Athletes in this Division</h4>
 				</div>
 				<div class="panel-body">
-					<textarea id="athletes" class="panel-body"><?= $list?></textarea>
+					<textarea id="athletes" class="panel-body"></textarea>
 				</div>
 				<div class="panel-footer panel-primary clearfix">
 					<button type="button" id="cancel-button" class="btn btn-warning pull-left"><span class="glyphicon glyphicon-remove-sign"></span> Cancel and Exit</button>
 					<div id="user-message" class="text-muted pull-left" style="margin-top: 8px;"></div>
-					<button id="save-button" type="button" class="btn btn-success pull-right"><span class="glyphicon glyphicon-save"></span> Save Changes</button>
+					<button id="save-button" type="button" class="btn btn-success pull-right disabled"><span class="glyphicon glyphicon-save"></span> Save Changes</button>
 					<button type="button" id="randomize-button" class="btn btn-primary pull-right disabled" style="margin-right: 30px;"><span class="glyphicon glyphicon-random"></span> Randomize Order</button>
 				</div>
 			</div>
@@ -101,27 +89,16 @@
 			// ===== ENSURE ONLY ONE HEADING EDITOR IS SHOWN (EXPANDED) AT A TIME
 			$( ".collapse" ).on( "show.bs.collapse", ( ev ) => { $( ".collapse.in" ).collapse( 'hide' ); });
 
-			// ===== DIVISION INFORMATION FROM DATABASE
-			var division = <?= json_encode( $division ) ?>;
-			division.judges = defined( division.judges ) ? division.judges : 5;
-			division.summary = function() { return this.name + ' ' + this.description; };
-			$( '#judges' ).html( division.judges );
-
-			var describe = function( division ) { return division.name.toUpperCase() + ' ' + division.description; }
-			$( 'title' ).html( describe( division ));
-
 			// ===== BEHAVIOR
 			$( function() {
 				var validate = {};
-				var get_name_and_meta = ( line ) => { var data = line.split( /\t/ ); var name = data.shift(); var athlete = { name: name.trim(), info: {}}; data.forEach(( keyeqval ) => { var keyval = keyeqval.split( /=/, 2 ); var key = keyval.shift().trim(); var val = keyval.shift().trim(); athlete.info[ key ] = val; }); return athlete; };
-				athletes.editor.on( 'change', function( cm, key, ev ) {
-					division.athletes = ((athletes.doc.getValue().trim()).split( "\n" )).map((name) => { return { name : name.trim() };});
-
-					var autodetect = $( 'label.active input[value=auto]' ).length > 0;
-					if( autodetect ) { settings.round.select.autodetect(); }
-
+				init.editAthletes = function() {
+					division.athletes = athletes.doc.getValue().split( "\n" ).map( name => name.trim() )
+						.filter( Boolean ).map( name => ({ name }) );
 					validate.input();
-
+				};
+				athletes.editor.on( 'change', ( cm, change ) => {
+					if( change.origin !== 'setValue' ) { init.editAthletes(); }
 				});
 
 				init.athletes = ( division ) => {
@@ -166,23 +143,20 @@
 						$( '#user-message' ).html( "Duplicate athletes. Please resolve athletes with the same name." );
 					}
 
-					if( ok ) {
+					if( ok && ws.readyState === WebSocket.OPEN ) {
 						$( '#user-message' ).html( "" );
 						save.enable();
 					}
 					return ok;
-				}
+				};
+				init.validate = validate.input;
 			});
 
 			// ===== SERVICE COMMUNICATION
-			var file       = String( "<?= $_GET[ 'file' ] ?>" ).split( /\// );
-			var tournament = file.shift();
-			var freestyle  = file.shift();
-			var ring       = file.shift(); 
-			var ringnum    = ring.match( /^ring(\d+)/ ); ring = ringnum ? parseInt( ringnum[ 1 ] ) : ring;
-			var filename   = file.shift(); 
-			var divId      = filename.match( /^div\.(\w+)\.txt$/ ); divId = divId ? divId[ 1 ] : 'new';
-      var ws         = new WebSocket( '<?= $config->websocket( 'freestyle', $ring ) ?>' );
+			const ring = <?= json_encode( $ring ) ?>;
+			const divId = <?= json_encode( $divid, JSON_HEX_TAG ) ?>;
+			const ws = new WebSocket( <?= json_encode( $config->websocket( 'freestyle', $ring ), JSON_HEX_TAG ) ?> );
+			let loading = divId !== null;
 			var save       = { enable : function() {
 				var button = $( '#save-button' );
 				button.removeClass( 'disabled' );
@@ -223,31 +197,47 @@
 
 			save.disable();
 
-			ws.onopen      = function() {
-				if( divId != 'new' ) {
-					var request = { type : 'division', action : 'read', divid : divId };
-					var json    = JSON.stringify( request );
-					ws.send( json );
+			ws.onopen = function() {
+				if( loading ) {
+					$( '#user-message' ).text( 'Loading division…' );
+					ws.send( JSON.stringify({ type: 'division', action: 'read', divid: divId }) );
+				} else {
+					$( () => athletes.editor.setOption( 'readOnly', false ) );
 				}
 			};
 			ws.onmessage = function( response ) {
 				var update = JSON.parse( response.data );
+				if( update.error ) {
+					$( '#user-message' ).text( update.error );
+					return;
+				}
 
 				if( update.type == 'division' ) {
 					if( update.action == 'update' ) {
-						var division = update.division;
-						division.summary = function() { return this.name + ' ' + this.description; };
-						init.settings( division );
-						init.description( division );
-						init.athletes( division );
+						const request = update.request;
+						if( !loading || request?.action !== 'read' || request.divid !== divId || !update.division ) { return; }
+						loading = false;
+						$( () => {
+							const loaded = update.division;
+							division = { ...division, ...loaded };
+							init.settings( division );
+							init.description( division );
+							Object.assign( division, loaded );
+							$( '#description-title .setting' ).text( division.description );
+							$( 'title, h1' ).text( division.summary() );
+							init.athletes( division );
+							athletes.editor.setOption( 'readOnly', false );
+							$( '#user-message' ).empty();
+							init.validate();
+						});
 
 					} else if( update.action == 'write ok' ) {
-						var division = update.division;
+						const division = update.division;
 						sound.send.play();
 						bootbox.alert( "Division " + division.name.toUpperCase() + " saved.", () => { window.close(); } );
 
 					} else if( update.action == 'write error' ) {
-						var division = update.division;
+						const division = update.division;
 						sound.next.play();
 						bootbox.dialog({
 							title : "Division " + division.name.toUpperCase() + " already exists!",

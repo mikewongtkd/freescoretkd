@@ -21,8 +21,9 @@ function Division( division ) {
 
 	var _current = this.current = {
 		athlete : function() {
-			var i = parseInt( division.current ); if( isNaN( i )) { i = 0; }
-			return new Athlete( division.athletes[ i ] );
+			var i = division.current;
+			var athlete = i == null ? undefined : division.athletes?.[ i ];
+			return athlete ? new Athlete( athlete ) : undefined;
 		},
 		athletes :   function() { var round = division.round; var order = division.order[ round ]; return order.map(( i ) => { return new Athlete( division.athletes[ i ] ); }) },
 		athleteId :  function() { return division.current; },

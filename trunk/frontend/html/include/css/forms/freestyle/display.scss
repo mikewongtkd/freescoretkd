@@ -1,11 +1,17 @@
 @import '../../fonts';
 
+body.freestyle-display {
+	overflow: hidden;
+}
+
 #display {
-	position: absolute;
-	top: calc( 50% - 350px );
-	left: calc( 50% - 500px );
-	width: 1008px;
-	height: 708px;
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	box-sizing: border-box;
+	width: 1280px;
+	aspect-ratio: 16 / 9;
+	transform: translate(-50%, -50%);
 	border: 4px solid white;
 	border-radius: 16px;
 
@@ -13,16 +19,16 @@
 		position: absolute;
 		top: 0;
 		left: 0;
-		height: 700px;
-		width: 320px;
+		bottom: 0;
+		width: 32%;
+		display: grid;
+		grid-template-rows: repeat(7, 1fr);
 
 		.judge {
-			position: absolute;
+			position: relative;
 			font-family: $text-font-stack;
 			font-size: 56pt;
 			line-height: 72pt;
-			height: 100px;
-			width:  320px;
 			background-color: black;
 			background: -webkit-linear-gradient(to bottom, #45484d 0%,#000000 100%); /* W3C */
 			background: linear-gradient(to bottom, #45484d 0%,#000000 100%); /* W3C */
@@ -42,7 +48,7 @@
 			.technical, .presentation {
 				position: absolute;
 				top: 0;
-				width: 120px;
+				width: 37.5%;
 				height: 80px;
 				text-align: center;
 			}
@@ -51,15 +57,15 @@
 				font-size: 64pt;
 				position: absolute;
 				top: 0;
-				left: 60px;
-				width: 240px;
+				left: 18.75%;
+				width: 75%;
 				height: 80px;
 				color: lime;
 				text-align: center;
 			}
 
-			.technical    { left:  60px; color: #f99; }
-			.presentation { left: 180px; color: #99f; }
+			.technical    { left: 18.75%; color: #f99; }
+			.presentation { left: 56.25%; color: #99f; }
 
 			&:first-child { border-top-left-radius:    12px; }
 			&:last-child  { border-bottom-left-radius: 12px; }
@@ -67,21 +73,21 @@
 
 		.judge-disabled { opacity: 0.2; }
 
-		#referee { &::before { content: 'R'; } top: 0px;   }
-		#j1      { &::before { content: '1'; } top: 100px; }
-		#j2      { &::before { content: '2'; } top: 200px; }
-		#j3      { &::before { content: '3'; } top: 300px; }
-		#j4      { &::before { content: '4'; } top: 400px; }
-		#j5      { &::before { content: '5'; } top: 500px; }
-		#j6      { &::before { content: '6'; } top: 600px; }
+		#referee { &::before { content: 'R'; } }
+		#j1      { &::before { content: '1'; } }
+		#j2      { &::before { content: '2'; } }
+		#j3      { &::before { content: '3'; } }
+		#j4      { &::before { content: '4'; } }
+		#j5      { &::before { content: '5'; } }
+		#j6      { &::before { content: '6'; } }
 	}
 
 	.athlete {
 		position: absolute;
 		top: 0;
-		left: 320px;
+		left: 32%;
 		height: 600px;
-		width:  680px;
+		right: 0;
 		.flag {
 			position: absolute;
 			top: 0;
@@ -100,7 +106,7 @@
 			top: 0;
 			left: 100px;
 			height: 100px;
-			width: 580px;
+			right: 0;
 			font-size: 64pt;
 			line-height: 64pt;
 			text-align: left;
@@ -116,7 +122,8 @@
 		.score {
 			position: absolute;
 			top: 200px;
-			width: 680px;
+			left: 0;
+			right: 0;
 			color: lime;
 			font-size: 256pt;
 			font-family: $condensed-font-stack;
@@ -128,9 +135,9 @@
 
 	.division {
 		position: absolute;
-		top: 580px;
-		left: 320px;
-		width: 680px;
+		bottom: 40px;
+		left: 32%;
+		right: 0;
 		color: orange;
 		font-size: 32pt;
 		font-family: $text-font-stack;
@@ -139,6 +146,7 @@
 	}
 
 	#leaderboard, #order-list {
+		height: 100%;
 		padding: 20px;
 		overflow-y: auto;
 		table {

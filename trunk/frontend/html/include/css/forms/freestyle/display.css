@@ -38,27 +38,32 @@
   src: url("/include/bootstrap/fonts/glyphicons-halflings-regular.ttf"), url("/freescore/include/bootstrap/fonts/glyphicons-halflings-regular.ttf");
   font-weight: normal;
   font-style: normal; }
+body.freestyle-display {
+  overflow: hidden; }
+
 #display {
-  position: absolute;
-  top: calc( 50% - 350px );
-  left: calc( 50% - 500px );
-  width: 1008px;
-  height: 708px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  box-sizing: border-box;
+  width: 1280px;
+  aspect-ratio: 16 / 9;
+  transform: translate(-50%, -50%);
   border: 4px solid white;
   border-radius: 16px; }
   #display .judges {
     position: absolute;
     top: 0;
     left: 0;
-    height: 700px;
-    width: 320px; }
+    bottom: 0;
+    width: 32%;
+    display: grid;
+    grid-template-rows: repeat(7, 1fr); }
     #display .judges .judge {
-      position: absolute;
+      position: relative;
       font-family: Optima, Biolinum, Lato;
       font-size: 56pt;
       line-height: 72pt;
-      height: 100px;
-      width: 320px;
       background-color: black;
       background: -webkit-linear-gradient(to bottom, #45484d 0%, #000000 100%);
       /* W3C */
@@ -75,23 +80,23 @@
       #display .judges .judge .technical, #display .judges .judge .presentation {
         position: absolute;
         top: 0;
-        width: 120px;
+        width: 37.5%;
         height: 80px;
         text-align: center; }
       #display .judges .judge .submitted {
         font-size: 64pt;
         position: absolute;
         top: 0;
-        left: 60px;
-        width: 240px;
+        left: 18.75%;
+        width: 75%;
         height: 80px;
         color: lime;
         text-align: center; }
       #display .judges .judge .technical {
-        left: 60px;
+        left: 18.75%;
         color: #f99; }
       #display .judges .judge .presentation {
-        left: 180px;
+        left: 56.25%;
         color: #99f; }
       #display .judges .judge:first-child {
         border-top-left-radius: 12px; }
@@ -99,40 +104,26 @@
         border-bottom-left-radius: 12px; }
     #display .judges .judge-disabled {
       opacity: 0.2; }
-    #display .judges #referee {
-      top: 0px; }
-      #display .judges #referee::before {
-        content: 'R'; }
-    #display .judges #j1 {
-      top: 100px; }
-      #display .judges #j1::before {
-        content: '1'; }
-    #display .judges #j2 {
-      top: 200px; }
-      #display .judges #j2::before {
-        content: '2'; }
-    #display .judges #j3 {
-      top: 300px; }
-      #display .judges #j3::before {
-        content: '3'; }
-    #display .judges #j4 {
-      top: 400px; }
-      #display .judges #j4::before {
-        content: '4'; }
-    #display .judges #j5 {
-      top: 500px; }
-      #display .judges #j5::before {
-        content: '5'; }
-    #display .judges #j6 {
-      top: 600px; }
-      #display .judges #j6::before {
-        content: '6'; }
+    #display .judges #referee::before {
+      content: 'R'; }
+    #display .judges #j1::before {
+      content: '1'; }
+    #display .judges #j2::before {
+      content: '2'; }
+    #display .judges #j3::before {
+      content: '3'; }
+    #display .judges #j4::before {
+      content: '4'; }
+    #display .judges #j5::before {
+      content: '5'; }
+    #display .judges #j6::before {
+      content: '6'; }
   #display .athlete {
     position: absolute;
     top: 0;
-    left: 320px;
+    left: 32%;
     height: 600px;
-    width: 680px; }
+    right: 0; }
     #display .athlete .flag {
       position: absolute;
       top: 0;
@@ -149,7 +140,7 @@
       top: 0;
       left: 100px;
       height: 100px;
-      width: 580px;
+      right: 0;
       font-size: 64pt;
       line-height: 64pt;
       text-align: left;
@@ -161,7 +152,8 @@
     #display .athlete .score {
       position: absolute;
       top: 200px;
-      width: 680px;
+      left: 0;
+      right: 0;
       color: lime;
       font-size: 256pt;
       font-family: FjallaOne, Barlow;
@@ -170,15 +162,16 @@
       text-align: center; }
   #display .division {
     position: absolute;
-    top: 580px;
-    left: 320px;
-    width: 680px;
+    bottom: 40px;
+    left: 32%;
+    right: 0;
     color: orange;
     font-size: 32pt;
     font-family: Optima, Biolinum, Lato;
     line-height: 32pt;
     text-align: center; }
   #display #leaderboard, #display #order-list {
+    height: 100%;
     padding: 20px;
     overflow-y: auto; }
     #display #leaderboard table, #display #order-list table {

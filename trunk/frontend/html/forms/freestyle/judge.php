@@ -418,7 +418,7 @@
 						</div>
 					</div>
 
-					<a id="send" class="btn btn-success">Send</a>
+					<a id="send" class="btn btn-success disabled">Send</a>
 				</div>
 			</div>
 		</div>
@@ -507,11 +507,18 @@
 							sent = false;
 						}
 					}
-					var athlete  = division.current.athlete(); 
-					if( athlete.name() != previous.athlete.name ) {
+					var athlete = division.current.athlete();
+					if( ! athlete ) {
+						previous.athlete = {};
+						$( '.athlete, .athlete-name' ).text( 'No athlete selected' );
+						$( '#send' ).addClass( 'disabled' );
+						return;
+					}
+					var selection = { name: athlete.name(), division: division.name(), round: division.current.roundId() };
+					if( selection.name !== previous.athlete.name || selection.division !== previous.athlete.division || selection.round !== previous.athlete.round ) {
 						alertify.success( 'Ready to score for ' + athlete.display.name() );
-						refresh.division( division );
-						previous.athlete.name = athlete.name();
+						refresh.division( division, athlete );
+						previous.athlete = selection;
 					}
 				}
 			}
@@ -551,9 +558,7 @@
 			};
 
 			// ===== REFRESH DIVISION
-			refresh.division = ( division ) => {
-				var athlete = division.current.athlete();
-
+			refresh.division = ( division, athlete ) => {
 				// Reset the UI
 				$( '.btn-group' ).find( 'label' ).removeClass( 'active' ).end().find( "[type='radio']" ).prop( 'checked', false );
 				$( '.next-button' ).addClass( 'disabled' );
@@ -587,7 +592,7 @@
 				);
 
 				// Re-label the Send button as 'Send' instead of 'Resend'
-				$( '#send' ).html( 'Send' );
+				$( '#send' ).html( 'Send' ).removeClass( 'disabled' );
 
 				// Start with Jumping Side Kick
 				$( '#mft1-tab' ).tab( 'show' );
@@ -678,14 +683,15 @@
 
 			// ===== SEND BUTTON
 			$( '#send' ).off( 'click' ).click(( ev ) => {
-				var athlete = division.current.athlete();
+				var athlete = division?.current.athlete();
+				if( ! athlete || $( '#send' ).hasClass( 'disabled' )) { return; }
 				sound.next.play();
 				alertify.notify( 'Score for ' + athlete.display.name() + ' sent.' );
 				var request  = { data : { type : 'division', action : 'score', judge: judge.num, score: score }};
 				request.json = JSON.stringify( request.data );
 				ws.send( request.json );
 				$( '#send' ).addClass( 'disabled' );
-				setTimeout( () => { $( '#send' ).removeClass( 'disabled' ) }, 3000 );
+				setTimeout( () => { if( division?.current.athlete() ) { $( '#send' ).removeClass( 'disabled' ); } }, 3000 );
 				sent = true;
 			});
 

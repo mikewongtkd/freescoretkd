@@ -704,7 +704,6 @@ sub read {
 	_normalize_presentation_scores( $data );
 	$self->{ $_ } = $data->{ $_ } foreach keys %$data;
 
-	$self->{ current } //= 0;
 	$self->{ judges }  ||= 5;
 	$self->{ places }  ||= [ { place => 1, medals => 1 }, { place => 2, medals => 1 }, { place => 3, medals => 2 } ];
 	$self->{ state }   ||= 'score';
@@ -819,6 +818,11 @@ sub update {
 	$self->calculate_scores();
 	$self->calculate_placements();
 	$self->calculate_round();
+	my $current = $self->{ current };
+	my $athletes = $self->{ athletes };
+	if( !defined( $current ) || $current !~ /^\d+$/ || !defined( $athletes->[ $current ] )) {
+		$self->{ current } = $self->{ order }{ $self->{ round }}[ 0 ];
+	}
 }
 
 # ============================================================

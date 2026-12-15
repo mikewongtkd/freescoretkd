@@ -14,10 +14,15 @@
 ?>
 <html>
 	<head>
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<link href="../../include/bootstrap/css/bootstrap.min.css" rel="stylesheet" />
 		<link href="../../include/bootstrap/css/freescore-theme.min.css" rel="stylesheet" />
 		<link href="../../include/css/forms/freestyle/display.css" rel="stylesheet" />
+		<link href="../../include/alertify/css/alertify.min.css" rel="stylesheet" />
+		<link href="../../include/alertify/css/themes/default.min.css" rel="stylesheet" />
 		<script src="../../include/jquery/js/jquery.js"></script>
+		<script src="../../include/jquery/js/screenfull.min.js"></script>
+		<script src="../../include/alertify/alertify.min.js"></script>
 		<script src="../../include/jquery/js/jquery-ui.min.js"></script>
 		<script src="../../include/jquery/js/jquery.howler.min.js"></script>
 		<script src="../../include/jquery/js/jquery.purl.js"></script>
@@ -29,7 +34,7 @@
 		<script src="../../include/js/forms/freestyle/athlete.class.js"></script>
 		<script src="../../include/js/forms/freestyle/division.class.js"></script>
 	</head>
-	<body>
+	<body class="freestyle-display">
 		<div id="display">
 			<div id="scoreboard">
 				<div class="judges">
@@ -65,14 +70,39 @@
 			var judges     = { name : [ 'referee', 'j1', 'j2', 'j3', 'j4', 'j5', 'j6' ] };
 			var html       = FreeScore.html;
 			var ws         = new WebSocket( `<?= $config->websocket( 'freestyle', $i ) ?>` );
-			var zoom       = { scale: 1.0 };
+			const display = document.getElementById( 'display' );
+			const view = { x: 0, y: 0, zoom: 1 };
+			const fitDisplay = () => {
+				const fit = Math.min( window.innerWidth / display.offsetWidth, window.innerHeight / display.offsetHeight );
+				display.style.transform = `translate(-50%, -50%) scale(${fit * view.zoom}) translate(${view.x}%, ${view.y}%)`;
+			};
 
-			zoom.screen = function( scale ) { zoom.scale += scale; $( 'body' ).css({ 'transform' : 'scale( ' + zoom.scale.toFixed( 2 ) + ' )', 'transform-origin': '0 0' }); };
-			$( 'body' ).keydown(( ev ) => {
-				switch( ev.key ) {
-				case '=': zoom.screen(  0.05 );break;
-				case '-': zoom.screen( -0.05 );break;
-			}});
+			window.addEventListener( 'resize', fitDisplay );
+			fitDisplay();
+
+			const adjustments = {
+				'=': { zoom: 5 },
+				'-': { zoom: -5 },
+				ArrowUp: { y: -5 },
+				ArrowDown: { y: 5 },
+				ArrowLeft: { x: -5 },
+				ArrowRight: { x: 5 }
+			};
+			window.addEventListener( 'keydown', ev => {
+				if( ev.ctrlKey || ev.metaKey || ev.altKey || !Object.prototype.hasOwnProperty.call( adjustments, ev.key )) { return; }
+				ev.preventDefault();
+				const { x = 0, y = 0, zoom = 0 } = adjustments[ ev.key ];
+				view.x += x;
+				view.y += y;
+				view.zoom = Math.max( 5, Math.round( view.zoom * 100 ) + zoom ) / 100;
+				fitDisplay();
+				alertify.dismissAll();
+				alertify.notify( zoom ? `Zoom: ${Math.round( view.zoom * 100 )}%` : `Pan: X: ${view.x}%, Y: ${view.y}%` );
+			});
+			alertify.notify( "Arrow keys to pan, '=' or '-' to zoom. Click to toggle fullscreen." );
+			$( 'body' ).click( () => {
+				if( screenfull.enabled ) { screenfull.toggle(); }
+			});
 
 			ws.onopen = function() {
 				var request  = { data : { type : 'division', action : 'read' }};
@@ -105,7 +135,7 @@
 					judges.num   = division.judges();
 					refresh.judges( division );
 
-					$( '#scoreboard .division' ).html( division.description() + ' Freestyle');
+					$( '#scoreboard .division' ).html( division.description() );
 
 					var complete = athlete.score.complete( round );
 					if( complete ) { refresh.total( athlete, round ); }
