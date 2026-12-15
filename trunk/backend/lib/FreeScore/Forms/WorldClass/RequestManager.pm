@@ -715,12 +715,18 @@ sub handle_division_write {
 			$client->send( { json => {  type => 'division', action => 'write error', error => "File '$division->{ file }' exists.", division => $unblessed }});
 
 		} else {
-			$division->normalize();
+			my $previous = $progress->find( $division->{ name } );
+			my @before = $previous ? map { $_->{ name } } @{ $previous->{ athletes }} : ();
+			my @after = map { $_->{ name } } @{ $division->{ athletes }};
+			if( @before != @after || grep { $before[ $_ ] ne $after[ $_ ] } (0 .. $#after) ) {
+				$division->reset_competition_order();
+			}
 			$progress->update_division( $division );
+			$division->normalize();
 			$division->write();
 
 			# ===== NOTIFY THE CLIENT OF SUCCESSFUL WRITE
-			$client->send( { json => {  type => 'division', action => 'write ok', division => $unblessed }});
+			$client->send( { json => {  type => 'division', action => 'write ok', division => unbless( clone( $division )) }});
 
 			# ===== BROADCAST THE UPDATE
 			$self->broadcast_updated_ring( $request, $progress, $group );

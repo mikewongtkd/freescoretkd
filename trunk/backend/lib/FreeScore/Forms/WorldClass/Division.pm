@@ -336,7 +336,11 @@ sub matches_string {
 		$bracket->{ $round } = $matches->data();
 	}
 
-	return '' if( int( keys %$bracket) == 0 );
+	if( !keys %$bracket ) {
+		delete $self->{ matches };
+		return '';
+	}
+	$self->{ matches } = $bracket;
 
 	my $json = new JSON::XS();
 	return $json->canonical->encode( $bracket );
@@ -392,6 +396,24 @@ sub methods {
 	} else {
 		return FreeScore::Forms::WorldClass::Method::factory( $method, $self, $round );
 	}
+}
+
+# ============================================================
+sub reset_competition_order {
+# ============================================================
+	my $self = shift;
+	my $athletes = $self->{ athletes };
+	die "Division Configuration Error: No athletes declared\n" unless @$athletes;
+
+	delete $self->{ $_ } foreach qw( matches order current );
+	my ($first) = $self->rounds();
+	if( $self->is_flight() ) {
+		$first = 'prelim';
+	} elsif( ($self->{ method } || 'cutoff') eq 'cutoff' && ($self->{ round } // '') =~ /^(?:prelim|semfin|finals)$/ ) {
+		$first = $self->{ round };
+	}
+	$self->{ round } = $first;
+	$self->order( $first, [0 .. $#$athletes] );
 }
 
 # ============================================================
@@ -905,6 +927,9 @@ sub write {
 	my $flight = '';
 	if( $self->is_flight()) { $flight = "id:$self->{ flight }{ id };group:" . join( ",", @{ $self->{ flight }{ group }}) . ";state:$self->{ flight }{ state }"; }
 
+	# Rebuild uncached brackets before opening the file for writing.
+	my $matches = $self->matches_string();
+
 	open FILE, ">$self->{ file }" or die "Database Write Error: Can't write '$self->{ file }' $!";
 	print FILE "# state=$self->{ state }\n";
 	print FILE "# current=$self->{ current }\n";
@@ -913,7 +938,7 @@ sub write {
 	print FILE "# judges=$self->{ judges }\n";
 	print FILE "# autopilot=$self->{ autopilot }\n" if exists( $self->{ autopilot }) && defined( $self->{ autopilot } );
 	print FILE "# method=" . $self->method_string() . "\n" if exists( $self->{ method }) && $self->{ method } ne 'cutoff';
-	print FILE "# matches=" . $self->matches_string() . "\n" if exists( $self->{ matches }) && $self->{ matches };
+	print FILE "# matches=$matches\n" if length $matches;
 	print FILE "# description=$self->{ description }\n";
 	print FILE "# forms=" . join( ";", @forms ) . "\n" if @forms;
 	print FILE "# draws=" . $json->canonical->encode( $self->{ draws }) . "\n" if exists $self->{ draws } && ref $self->{ draws } eq 'HASH' && int( keys %{$self->{ draws }}) > 0;

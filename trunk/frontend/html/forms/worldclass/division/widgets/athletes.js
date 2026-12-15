@@ -129,9 +129,21 @@ FreeScore.Widget.DEAthletes = class FSWidgetDEAthletes extends FreeScore.Widget 
 				if( Object.keys( info ).length > 0 ) { athlete.info = info; }
 				return athlete;
 			});
-			this.app.state.division.athletes = athletes;
+			const division = this.app.state.division;
+			const sizeChanged = athletes.length !== division.athletes.length;
+			division.athletes = athletes;
 			if( athletes.length > 1 ) { this.button.randomize.enable(); } else { this.button.randomize.disable(); }
 			this.app.refresh.rounds();
+			if( sizeChanged && division.rounds.some( round => !division.forms?.[ round ]?.length ) ) {
+				const widget = this.app.widget;
+				if( division.method === 'sbs' ) {
+					division.forms = widget.draws.display.pool();
+					widget.draws.display.refresh.draw.display();
+				} else {
+					division.forms = widget.forms.display.designated();
+					widget.forms.display.refresh.forms.display();
+				}
+			}
 			this.refresh.tabs();
 			this.button.save.enable(); // MW
 		});
