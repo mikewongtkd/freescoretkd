@@ -150,7 +150,7 @@ table {
 	#creativity-score          { left: 0; }
 	#harmony-score             { left: calc(  33% - 29px ); }
 	#energy-score              { left: calc(  66% - 59px ); }
-	#choreography-score        { left: calc( 100% - 88px ); }
+	#music-score        { left: calc( 100% - 88px ); }
 }
 
 .docked {
@@ -158,7 +158,7 @@ table {
 	#creativity-score          { left: 240px; }
 	#harmony-score             { left: 340px; }
 	#energy-score              { left: 440px; }
-	#choreography-score        { left: 540px; }
+	#music-score        { left: 540px; }
 }
 
 #controls {

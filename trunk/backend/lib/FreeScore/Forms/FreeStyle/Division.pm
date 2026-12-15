@@ -5,12 +5,14 @@ use FreeScore::Forms::FreeStyle;
 use FreeScore::Forms::WorldClass;
 use FreeScore::Forms::WorldClass::Division;
 use JSON::XS;
+use Encode qw( decode encode FB_CROAK );
+use File::Basename qw( basename dirname );
+use File::Temp qw( tempfile );
+use FreeScore::Forms::FreeStyle::UFS ();
 use List::Util qw( first min reduce shuffle );
 use List::MoreUtils qw( all first_index last_index minmax part );
-use Data::Structure::Util qw( unbless );
 use File::Slurp qw( read_file );
-use Math::Utils qw( ceil );
-use Try::Tiny;
+use POSIX qw( ceil );
 use base qw( FreeScore::Forms::Division Clone );
 use Data::Dumper;
 
@@ -65,7 +67,7 @@ use Data::Dumper;
 #             +- creativity
 #             +- harmony
 #             +- energy
-#             +- choreography
+#             +- music
 #          +- deductions
 #             +- stances{}
 #             +- major
@@ -127,7 +129,8 @@ sub calculate_placements {
 
 	$self->enrich_athletes_with_recognized_scores() if $mixed;
 
-	my ($pending, $complete) = part { $athletes->[ $_ ]{ complete }{ $round } ? 1 : 0 } @{ $self->{ order }{ $round }};
+	my $order = $self->{ order }{ $round } // [0 .. $#$athletes];
+	my ($pending, $complete) = part { $athletes->[ $_ ]{ complete }{ $round } ? 1 : 0 } @$order;
 
 	my $placements = [ sort {
 		my $i = $athletes->[ $a ];
@@ -135,7 +138,7 @@ sub calculate_placements {
 
 		if( $mixed ) { _compare_mixed( $a, $b, $self ); }
 		else         { _compare_freestyle( $i, $j, $round ); }
-	} @$complete ];
+	} @{ $complete || [] } ];
 
 	$self->{ placements } = {} if not exists $self->{ placements };
 	$self->{ pending }    = {} if not exists $self->{ pending };
@@ -206,7 +209,7 @@ sub calculate_scores {
 	my $round = $self->{ round } or return;
 
 	foreach my $athlete (@{$self->{ athletes }}) {
-		my $scores    = exists $athlete->{ scores } ? $athlete->{ scores }{ $round } : [];
+		my $scores    = $athlete->{ scores }{ $round } || [];
 		my $original  = $athlete->{ original }{ $round }  = { presentation => 0.0, technical => 0.0, minor => 0.0, major => 0.0 };
 		my $adjusted  = $athlete->{ adjusted }{ $round }  = { presentation => 0.0, technical => 0.0, minor => 0.0, major => 0.0 };
 		my $penalties = reduce { $athlete->{ penalty }{ $round } } (qw( timelimit bounds other restart ));
@@ -217,13 +220,15 @@ sub calculate_scores {
 		my $scored  = @$scores == $k && all { defined $_ } @$scores ;
 		if( $scored || $decided ) { $athlete->{ complete }{ $round } = 1; } else { delete $athlete->{ complete }{ $round }; next; }
 
+		next unless $scored;
+
 		foreach my $score (@$scores) {
 			foreach my $category (qw( presentation technical )) {
 				my $subtotal = 0.0;
 				$subtotal += $score->{ $category }{ $_ } foreach (sort keys %{ $score->{ $category }});
 				$original->{ $category } += $subtotal;
 			}
-			$original->{ technical } -= ($score->{ deductions }{ major } + $score->{ deductions }{ minor });
+			$original->{ technical } -= (($score->{ deductions }{ major } // 0) + ($score->{ deductions }{ minor } // 0));
 		}
 		$original->{ total } = ($original->{ technical } + $original->{ presentation });
 
@@ -311,7 +316,7 @@ sub file {
 	my $found = first { -e "$subpath/$_/$file" } @$rings;
 	die "File '$file' not found $!" unless $found;
 
-	return $found;
+	return "$subpath/$found/$file";
 }
 
 # ============================================================
@@ -348,6 +353,7 @@ sub from_json {
 #*
 	my $class = shift;
 	my $data  = shift;
+	_normalize_presentation_scores( $data );
 	return bless $data, $class;
 }
 
@@ -499,6 +505,8 @@ sub record_pool_score {
 
 	return unless $score->{ judge }{ id };
 
+	_normalize_presentation_score( $score );
+
 	my $judge     = $score->{ judge };
 	my $round     = $self->{ round };
 	my $form      = $self->{ form };
@@ -611,7 +619,7 @@ sub resolve_pool {
 					creativity   => $pool_score->{ presentation }{ creativity },
 					harmony      => $pool_score->{ presentation }{ harmony },
 					energy       => $pool_score->{ presentation }{ energy },
-					choreography => $pool_score->{ presentation }{ music },
+					music        => $pool_score->{ presentation }{ music },
 				},
 				deductions => {
 					stances => {
@@ -677,36 +685,46 @@ sub previous_round {
 # ============================================================
 sub read {
 # ============================================================
-	my $self     = shift;
-	my $json     = new JSON::XS();
-	my $file     = $self->file();
-	my @lines    = split /\n/, $contents;
+	my $self = shift;
+	my $file = $self->file();
+	my $contents = read_file( $file, binmode => ':raw' );
+	$contents =~ s/^\xEF\xBB\xBF//;
 
-	if( $lines[ 0 ] =~ /^#/ ) {
-		my $data = FreeScore::UDB::read( $file );
+	my $data;
+	my $ufs = $contents =~ /\A\s*#/;
+	if( $contents =~ /\A\s*\{/ ) {
+		$data = eval { JSON::XS->new->utf8->decode( $contents ) };
+		die "Database Read Error: Invalid JSON in '$file': $@" if $@;
+	} elsif( $ufs ) {
+		$data = FreeScore::Forms::FreeStyle::UFS::decode( decode( 'UTF-8', $contents, FB_CROAK ), $file );
 	} else {
-		try {
-			my $contents = read_file( $file ) or die "Database Read Error: Can't read '$file' $!";
-			my $data     = $json->decode( $contents );
-
-		} catch {
-			die "DATABASE ERROR: File '$file' is not UDB format nor JSON format $!";
-		}
+		die "Database Read Error: Unknown division format in '$file'\n";
 	}
-	$self->{ $_ } = $data->{ $_ } foreach (keys %$data);
+	die "Database Read Error: Missing athlete array in '$file'\n" unless ref $data->{ athletes } eq 'ARRAY';
+	_normalize_presentation_scores( $data );
+	$self->{ $_ } = $data->{ $_ } foreach keys %$data;
 
-	$self->{ current } ||= 0;
-	$self->{ judges }  ||= 5; # Default value
+	$self->{ current } //= 0;
+	$self->{ judges }  ||= 5;
 	$self->{ places }  ||= [ { place => 1, medals => 1 }, { place => 2, medals => 1 }, { place => 3, medals => 2 } ];
 	$self->{ state }   ||= 'score';
 	$self->{ file }    = $file;
-	$self->{ path }    = $file; $self->{ path } =~ s/\/.*$//;
+	$self->{ path }    = dirname( $file );
+	my $ring = basename( $self->{ path });
+	$self->{ ring } = $ring =~ /^ring(\d+)$/i ? int( $1 ) : 'staging';
+	$self->{ name } = $1 if basename( $file ) =~ /^div\.(.+)\.txt$/;
+	$self->{ athletes }[ $_ ]{ id } = $_ foreach 0 .. $#{ $self->{ athletes }};
 
-	foreach my $i ( 0 .. $#{ $self->{ athletes }}) {
-		my $athlete = $self->{ athletes }[ $i ];
-		$athlete->{ id } = $i;
+	if( $ufs ) {
+		$self->{ pending } = {};
+		$self->{ placements } = {};
+		for my $round ( grep { $_ ne $self->{ round } } keys %{ $self->{ order }} ) {
+			local $self->{ round } = $round;
+			$self->calculate_scores();
+			$self->calculate_placements();
+		}
 	}
-
+	$self->calculate_round();
 	$self->update();
 }
 
@@ -754,6 +772,7 @@ sub record_score {
 	my $score = shift;
 	my $round = $self->{ round };
 
+	_normalize_presentation_score( $score );
 	$self->{ state } = 'score';
 	my $athlete = $self->current_athlete();
 	$athlete->{ scores }{ $round }[ $judge ] = $score;
@@ -805,18 +824,46 @@ sub update {
 # ============================================================
 sub write {
 # ============================================================
-	my $self  = shift;
-	my $json  = new JSON::XS();
-
+	my $self = shift;
+	my $file = $self->{ file };
 	$self->update();
 
-	my $contents = $json->pretty->canonical->encode( unbless( $self->clone()));
-	open FILE, ">$self->{ file }" or die "Database Write Error: Can't write to '$self->{ file }' $!";
-	print FILE $contents;
-	close FILE;
-	chmod 0666, $self->{ file };
-
+	my $contents = encode( 'UTF-8', FreeScore::Forms::FreeStyle::UFS::encode( $self ), FB_CROAK );
+	my ($fh, $temp) = tempfile( '.div-XXXXXXXX', DIR => dirname( $file ), UNLINK => 1 );
+	binmode $fh, ':raw';
+	print {$fh} $contents or die "Database Write Error: Can't write '$temp': $!";
+	close $fh or die "Database Write Error: Can't close '$temp': $!";
+	my $mode = -e $file ? (stat( $file ))[2] & 0777 : 0666;
+	chmod $mode, $temp or die "Database Write Error: Can't set permissions on '$temp': $!";
+	rename $temp, $file or die "Database Write Error: Can't replace '$file': $!";
 	return 1;
+}
+
+# ============================================================
+sub _normalize_presentation_scores {
+# ============================================================
+	my $division = shift;
+	foreach my $athlete ( @{ $division->{ athletes } || [] }) {
+		foreach my $scores ( values %{ $athlete->{ scores } || {} }) {
+			_normalize_presentation_score( $_ ) foreach @{ $scores || [] };
+		}
+		foreach my $pool ( values %{ $athlete->{ pool } || {} }) {
+			_normalize_presentation_score( $_ ) foreach values %{ $pool || {} };
+		}
+	}
+}
+
+# ============================================================
+sub _normalize_presentation_score {
+# ============================================================
+	my $score = shift;
+	return unless ref( $score ) eq 'HASH' && ref( $score->{ presentation }) eq 'HASH';
+	my $presentation = $score->{ presentation };
+	return unless exists $presentation->{ choreography };
+
+	# Older JSON divisions and clients used this field for music.
+	my $legacy = delete $presentation->{ choreography };
+	$presentation->{ music } = $legacy unless exists $presentation->{ music };
 }
 
 # ============================================================
@@ -913,10 +960,10 @@ sub _drop_hilo {
 
 	my @subtotals = map {
 		my $subcats  = $_->{ $category };
-		my $subtotal = reduce { $a += $subcats->{ $b }; } 0.0, keys %$subcats;
+		my $subtotal = reduce { $a += $subcats->{ $b }; } 0.0, sort keys %$subcats;
 		if( $category eq 'technical' ) {
-			my $major    = $_->{ deductions }{ major };
-			my $minor    = $_->{ deductions }{ minor };
+			my $major    = $_->{ deductions }{ major } // 0;
+			my $minor    = $_->{ deductions }{ minor } // 0;
 			$subtotal   -= ($major + $minor);
 		}
 		$subtotal;

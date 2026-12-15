@@ -265,18 +265,18 @@
 							<td colspan=2>Music &amp; Choreography</td>
 						</tr><tr>
 							<td class="button-group">
-								<div id="choreography" class="btn-group" data-toggle="buttons">
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.0">0.0</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.1">0.1</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.2">0.2</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.3">0.3</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.4">0.4</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.5">0.5</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.6">0.6</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.7">0.7</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.8">0.8</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="0.9">0.9</label>
-									<label class="btn btn-success"><input type="radio" name="choreography" value="1.0">1.0</label>
+								<div id="music" class="btn-group" data-toggle="buttons">
+									<label class="btn btn-success"><input type="radio" name="music" value="0.0">0.0</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.1">0.1</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.2">0.2</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.3">0.3</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.4">0.4</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.5">0.5</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.6">0.6</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.7">0.7</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.8">0.8</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="0.9">0.9</label>
+									<label class="btn btn-success"><input type="radio" name="music" value="1.0">1.0</label>
 								</div>
 							</td>
 						</tr>
@@ -335,7 +335,7 @@
 							<div class="component-score">0.0</div>
 						</div>
 
-						<div class="presentation-component" id="choreography-score">
+						<div class="presentation-component" id="music-score">
 							<div class="component-label">Music &amp; Choreography</div>
 							<div class="component-score">0.0</div>
 						</div>
@@ -375,7 +375,7 @@
 			var html         = FreeScore.html;
 			var refresh      = {};
 			var division     = undefined;
-			var presentation = { creativity : false, harmony : false, energy : false, choreography : false };
+			var presentation = { creativity : false, harmony : false, energy : false, music : false };
 
 			judge.name = judge.num == 0 ? 'Referee' : 'Judge ' + judge.num;
 			$( '.judge-name' ).html( judge.name );
@@ -397,7 +397,7 @@
 			$( "input[type=radio][name='creativity']"          ).change(( e ) => { score.presentation.creativity   = $( e.target ).val(); refresh.score( 'presentation'       ); presentation.complete( 'creativity' ); });
 			$( "input[type=radio][name='harmony']"             ).change(( e ) => { score.presentation.harmony      = $( e.target ).val(); refresh.score( 'presentation'       ); presentation.complete( 'harmony' ); });
 			$( "input[type=radio][name='energy']"              ).change(( e ) => { score.presentation.energy       = $( e.target ).val(); refresh.score( 'presentation'       ); presentation.complete( 'energy' ); });
-			$( "input[type=radio][name='choreography']"        ).change(( e ) => { score.presentation.choreography = $( e.target ).val(); refresh.score( 'presentation'       ); presentation.complete( 'choreography' ); });
+			$( "input[type=radio][name='music']"        ).change(( e ) => { score.presentation.music = $( e.target ).val(); refresh.score( 'presentation'       ); presentation.complete( 'music' ); });
 
 			// ===== MAJOR AND MINOR DEDUCTIONS
 			$( '#major-deductions' ).deductions({ value : 0.3, limit: 0 });
@@ -487,7 +487,7 @@
 					refresh.ui( score );
 					setTimeout(() => { $( '#review-tab' ).tab( 'show' ); }, 150 );
 				} else {
-					score = { technical: { mft1: 0, mft2: 0, mft3: 0, mft4: 0, mft5: 0, basic: 0 }, presentation: { creativity: 0, harmony: 0, energy: 0, choreography: 0 }, deductions: { stances: { hakdari: true, beomseogi: true, dwigubi: true }, minor: 0.0, major: 0.0 }};
+					score = { technical: { mft1: 0, mft2: 0, mft3: 0, mft4: 0, mft5: 0, basic: 0 }, presentation: { creativity: 0, harmony: 0, energy: 0, music: 0 }, deductions: { stances: { hakdari: true, beomseogi: true, dwigubi: true }, minor: 0.0, major: 0.0 }};
 				}
 				[ 'mft1', 'mft2', 'mft3', 'mft4', 'mft5' ].forEach(( category ) => { refresh.score( 'technical', category ); });
 				var major = $( '#major-deductions' );
@@ -514,7 +514,7 @@
 			presentation.complete = ( category ) => {
 				presentation[ category ] = true;
 				var complete = true;
-				[ 'creativity', 'harmony', 'energy', 'choreography' ].forEach(( c ) => {
+				[ 'creativity', 'harmony', 'energy', 'music' ].forEach(( c ) => {
 					if( ! presentation[ c ] ) { complete = false; return; }
 				});
 				if( complete ) { $( '#presentation-next' ).removeClass( 'disabled' ); }
@@ -546,7 +546,7 @@
 					});
 
 				} else if( group =='presentation' ) {
-					[ 'creativity', 'harmony', 'energy', 'choreography' ].forEach(( category ) => {
+					[ 'creativity', 'harmony', 'energy', 'music' ].forEach(( category ) => {
 						var value = parseFloat( score[ group ][ category ] );
 						var id    = '#' + category + '-score';
 						var view  = $( id + ' .component-score' );

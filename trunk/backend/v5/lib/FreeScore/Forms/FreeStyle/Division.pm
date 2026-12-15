@@ -40,7 +40,7 @@ use Data::Dumper;
 #             +- creativity
 #             +- harmony
 #             +- energy
-#             +- choreography
+#             +- music
 #          +- deductions
 #             +- stances{}
 #             +- major
@@ -117,6 +117,7 @@ sub read {
 
 	my $contents  = read_file( $self->{ file } ) or die "Database Read Error: Can't read '$self->{ file }' $!";
 	my $data      = bless $json->decode( $contents ), 'FreeScore::Forms::FreeStyle::Division';
+	_normalize_presentation_scores( $data );
 	$self->{ $_ } = $data->{ $_ } foreach (keys %$data);
 
 	$self->{ current } ||= 0;
@@ -280,6 +281,7 @@ sub from_json {
 #*
 	my $class = shift;
 	my $data  = shift;
+	_normalize_presentation_scores( $data );
 	return bless $data, $class;
 }
 
@@ -404,6 +406,8 @@ sub record_pool_score {
 
 	return unless $score->{ judge }{ id };
 
+	_normalize_presentation_score( $score );
+
 	my $judge     = $score->{ judge };
 	my $round     = $self->{ round };
 	my $form      = $self->{ form };
@@ -516,7 +520,7 @@ sub resolve_pool {
 					creativity   => $pool_score->{ presentation }{ creativity },
 					harmony      => $pool_score->{ presentation }{ harmony },
 					energy       => $pool_score->{ presentation }{ energy },
-					choreography => $pool_score->{ presentation }{ music },
+					music        => $pool_score->{ presentation }{ music },
 				},
 				deductions => {
 					stances => {
@@ -623,6 +627,7 @@ sub record_score {
 	my $score = shift;
 	my $round = $self->{ round };
 
+	_normalize_presentation_score( $score );
 	$self->{ state } = 'score';
 	my $athlete = $self->current_athlete();
 	$athlete->{ scores }{ $round }[ $judge ] = $score;
@@ -668,6 +673,33 @@ sub write {
 	chmod 0666, $self->{ file };
 
 	return 1;
+}
+
+# ============================================================
+sub _normalize_presentation_scores {
+# ============================================================
+	my $division = shift;
+	foreach my $athlete ( @{ $division->{ athletes } || [] }) {
+		foreach my $scores ( values %{ $athlete->{ scores } || {} }) {
+			_normalize_presentation_score( $_ ) foreach @{ $scores || [] };
+		}
+		foreach my $pool ( values %{ $athlete->{ pool } || {} }) {
+			_normalize_presentation_score( $_ ) foreach values %{ $pool || {} };
+		}
+	}
+}
+
+# ============================================================
+sub _normalize_presentation_score {
+# ============================================================
+	my $score = shift;
+	return unless ref( $score ) eq 'HASH' && ref( $score->{ presentation }) eq 'HASH';
+	my $presentation = $score->{ presentation };
+	return unless exists $presentation->{ choreography };
+
+	# Older JSON divisions and clients used this field for music.
+	my $legacy = delete $presentation->{ choreography };
+	$presentation->{ music } = $legacy unless exists $presentation->{ music };
 }
 
 # ============================================================
