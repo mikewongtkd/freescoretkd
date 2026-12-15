@@ -160,6 +160,8 @@ body.freestyle-display {
       font-weight: bold;
       line-height: 216pt;
       text-align: center; }
+      #display .athlete .score.score-decision {
+        font-size: 76pt; }
   #display .division {
     position: absolute;
     bottom: 40px;

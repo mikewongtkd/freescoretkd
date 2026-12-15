@@ -121,7 +121,7 @@
 				else                                 { refresh.leaderboard( division ); }
 			}
 
-			var sum = ( obj ) => { return parseFloat( Object.keys( obj ).reduce(( acc, cur ) => { acc += parseFloat( obj[ cur ] ); return acc; }, 0.0)).toFixed( 1 ); };
+			var sum = ( obj ) => { return parseFloat( Object.keys( obj ).reduce(( acc, cur ) => { acc += Number( obj[ cur ] ); return acc; }, 0.0)).toFixed( 1 ); };
 
 			var refresh = { 
 				scoreboard: function( division ) {
@@ -137,13 +137,14 @@
 
 					$( '#scoreboard .division' ).html( division.description() );
 
-					var complete = athlete.score.complete( round );
-					if( complete ) { refresh.total( athlete, round ); }
+					const decision = athlete.score.decision( round );
+					if( decision ) { $( '.score' ).addClass( 'score-decision' ).text( decision ); }
+					else if( athlete.score.complete( round ) ) { refresh.total( athlete, round ); }
 				},
 				athlete: function( athlete ) {
 					$( '.athlete .name' ).html( athlete.display.name() );
 					if( defined( athlete.info( 'flag' ))) { $( '.athlete .flag' ).html( html.img.clone().attr({ src: '../../images/flags/' + athlete.info( 'flag' ) })); }
-					$( '.score' ).empty();
+					$( '.score' ).removeClass( 'score-decision' ).empty();
 					$( '.judge' ).empty();
 				},
 				judges: function( division ) {
@@ -157,6 +158,7 @@
 					var complete = athlete.score.complete( round );
 					var scores   = athlete.scores( round );
 					var adjusted = athlete.adjusted( round );
+					if( athlete.score.decision( round ) || !scores ) { return; }
 					var drop     = { min: defined( adjusted.min ), max: defined( adjusted.max )};
 
 					// Drop the high and low score if there are more than 3
@@ -175,8 +177,10 @@
 							});
 						});
 
-					} else if( defined( scores )) { 
-						scores.forEach( refresh.judge.submitted );
+					} else {
+						scores.forEach( (score, i) => {
+							if( athlete.score.judgeComplete( round, i ) ) { refresh.judge.submitted( score, i ); }
+						});
 					}
 				},
 				judge: {
@@ -214,12 +218,13 @@
 					table.append( header );
 					var placements = division.current.placements();
 					placements.forEach(( athlete, i ) => {
-						var row = html.tr.clone().append( 
-							html.td.clone().addClass( 'num'   ).html( i + 1 ),
+						const decision = athlete.score.decision( round );
+						var row = html.tr.clone().append(
+							html.td.clone().addClass( 'num'   ).text( decision ? '' : i + 1 ),
 							html.td.clone().addClass( 'name'  ).html( athlete.display.name() ),
-							html.td.clone().addClass( 'tech'  ).html( athlete.score.technical( round ).toFixed( 2 )),
-							html.td.clone().addClass( 'pres'  ).html( athlete.score.presentation( round ).toFixed( 2 )),
-							html.td.clone().addClass( 'total' ).html( athlete.score.total( round ).toFixed( 2 ))
+							html.td.clone().addClass( 'tech'  ).text( decision ? '' : athlete.score.technical( round ).toFixed( 2 ) ),
+							html.td.clone().addClass( 'pres'  ).text( decision ? '' : athlete.score.presentation( round ).toFixed( 2 ) ),
+							html.td.clone().addClass( 'total' ).text( decision || athlete.score.total( round ).toFixed( 2 ) )
 						);
 						table.append( row );
 					});

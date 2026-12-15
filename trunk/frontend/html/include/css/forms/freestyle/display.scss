@@ -130,6 +130,8 @@ body.freestyle-display {
 			font-weight: bold;
 			line-height: 216pt;
 			text-align: center;
+
+			&.score-decision { font-size: 76pt; }
 		}
 	}
 

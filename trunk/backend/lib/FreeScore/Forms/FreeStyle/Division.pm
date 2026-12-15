@@ -12,9 +12,16 @@ use FreeScore::Forms::FreeStyle::UFS ();
 use List::Util qw( first min reduce shuffle );
 use List::MoreUtils qw( all first_index last_index minmax part );
 use File::Slurp qw( read_file );
-use POSIX qw( ceil );
+use Scalar::Util qw( looks_like_number );
+use POSIX qw( ceil isfinite );
 use base qw( FreeScore::Forms::Division Clone );
 use Data::Dumper;
+
+my %score_fields = (
+	technical    => [qw( mft1 mft2 mft3 mft4 mft5 basic )],
+	presentation => [qw( creativity harmony energy music )],
+);
+my %decision_rank = ( withdraw => 1, disqualify => 2 );
 
 # ============================================================
 # File format is specified as follows:
@@ -135,6 +142,9 @@ sub calculate_placements {
 	my $placements = [ sort {
 		my $i = $athletes->[ $a ];
 		my $j = $athletes->[ $b ];
+		my $i_decision = $decision_rank{ $i->{ decision }{ $round } // '' } || 0;
+		my $j_decision = $decision_rank{ $j->{ decision }{ $round } // '' } || 0;
+		return $i_decision <=> $j_decision if $i_decision || $j_decision;
 
 		if( $mixed ) { _compare_mixed( $a, $b, $self ); }
 		else         { _compare_freestyle( $i, $j, $round ); }
@@ -173,7 +183,7 @@ sub calculate_round {
 
 			# Advance athletes from previous round
 			if( exists $order->{ 'prelim' } && ref( $order->{ 'prelim' }) eq 'ARRAY' && @{ $order->{ 'prelim' }} ) {
-				my @eligible       = _not_disqualified( $self->{ athletes }, $placements->{ 'prelim' } );
+				my @eligible       = _eligible_to_advance( $self->{ athletes }, $placements->{ 'prelim' }, 'prelim' );
 				my $n              = ceil( int( @eligible )/2 ); # Advance the top half of division, rounded up
 				@eligible          = splice( @eligible, 0, $n );
 				$order->{ $round } = [ shuffle( @eligible ) ];
@@ -187,7 +197,7 @@ sub calculate_round {
 
 			# Advance athletes from previous round
 			if( exists $order->{ 'semfin' } && ref( $order->{ 'semfin' }) eq 'ARRAY' && @{ $order->{ 'semfin' }} ) {
-				my @eligible       = _not_disqualified( $self->{ athletes }, $placements->{ 'semfin' } );
+				my @eligible       = _eligible_to_advance( $self->{ athletes }, $placements->{ 'semfin' }, 'semfin' );
 				@eligible          = splice( @eligible, 0, 8 );
 				$order->{ $round } = [ reverse @eligible ];
 
@@ -198,6 +208,22 @@ sub calculate_round {
 		}
 	}
 	$self->{ order } = $order;
+}
+
+# ============================================================
+sub _judge_score_complete {
+# ============================================================
+	my ($score) = @_;
+	return 0 unless ref $score eq 'HASH';
+	foreach my $category (keys %score_fields) {
+		my $values = $score->{ $category };
+		return 0 unless ref $values eq 'HASH';
+		foreach my $field (@{ $score_fields{ $category }}) {
+			my $value = $values->{ $field };
+			return 0 unless defined( $value ) && !ref( $value ) && looks_like_number( $value ) && isfinite( $value );
+		}
+	}
+	return 1;
 }
 
 # ============================================================
@@ -215,17 +241,20 @@ sub calculate_scores {
 		my $penalties = reduce { $athlete->{ penalty }{ $round } } (qw( timelimit bounds other restart ));
 		my $decision  = exists $athlete->{ decision } && exists $athlete->{ decision }{ $round } ? $athlete->{ decision }{ $round } : '';
 
-		# ===== A SCORE IS COMPLETE WHEN ALL JUDGES HAVE SENT THEIR SCORES OR A DECISION HAS BEEN RENDERED
-		my $decided = $decision eq 'disqualify' || $decision eq 'withdraw';
-		my $scored  = @$scores == $k && all { defined $_ } @$scores ;
-		if( $scored || $decided ) { $athlete->{ complete }{ $round } = 1; } else { delete $athlete->{ complete }{ $round }; next; }
-
-		next unless $scored;
+		# A decision completes the round without a numerical result.
+		my $decided = $decision_rank{ $decision };
+		my $scored  = @$scores == $k && all { _judge_score_complete( $_ ) } @$scores;
+		if( $scored || $decided ) {
+			$athlete->{ complete }{ $round } = 1;
+		} else {
+			delete $athlete->{ complete }{ $round };
+		}
+		next if $decided || !$scored;
 
 		foreach my $score (@$scores) {
 			foreach my $category (qw( presentation technical )) {
 				my $subtotal = 0.0;
-				$subtotal += $score->{ $category }{ $_ } foreach (sort keys %{ $score->{ $category }});
+				$subtotal += ($score->{ $category }{ $_ } || 0) foreach (sort keys %{ $score->{ $category }});
 				$original->{ $category } += $subtotal;
 			}
 			$original->{ technical } -= (($score->{ deductions }{ major } // 0) + ($score->{ deductions }{ minor } // 0));
@@ -930,10 +959,6 @@ sub _compare_mixed {
 
 	my $i = { freestyle => $freestyle->{ athletes }[ $a ], recognized => $freestyle->{ athletes }[ $a ]{ info }{ recognized }};
 	my $j = { freestyle => $freestyle->{ athletes }[ $b ], recognized => $freestyle->{ athletes }[ $b ]{ info }{ recognized }};
-	my $rank_decision = { '' => 0, 'disqualify' => 1000, 'withdraw' => 100 };
-
-	$i->{ dec }   = $rank_decision->{ $i->{ freestyle }{ decision }{ $round }};
-	$j->{ dec }   = $rank_decision->{ $j->{ freestyle }{ decision }{ $round }};
 	$i->{ total } = _real( $i->{ recognized }{ adjusted }{ total }) + _real( $i->{ freestyle }{ adjusted }{ $round }{ total });
 	$j->{ total } = _real( $j->{ recognized }{ adjusted }{ total }) + _real( $j->{ freestyle }{ adjusted }{ $round }{ total });
 	$i->{ tb1 }   = _real( $i->{ freestyle }{ adjusted }{ total });
@@ -974,7 +999,7 @@ sub _compare_mixed {
 		$j->{ freestyle }{ notes }{ $round } = $json->canonical->encode( $jn );
 	}
 
-	return $i->{ dec } <=> $j->{ dec } || $j->{ total } <=> $i->{ total } || $j->{ tb1 } <=> $i->{ tb1 } || $j->{ tb2 } <=> $i->{ tb2 };
+	return $j->{ total } <=> $i->{ total } || $j->{ tb1 } <=> $i->{ tb1 } || $j->{ tb2 } <=> $i->{ tb2 };
 }
 
 # ============================================================
@@ -986,7 +1011,7 @@ sub _drop_hilo {
 
 	my @subtotals = map {
 		my $subcats  = $_->{ $category };
-		my $subtotal = reduce { $a += $subcats->{ $b }; } 0.0, sort keys %$subcats;
+		my $subtotal = reduce { $a += ($subcats->{ $b } || 0); } 0.0, sort keys %$subcats;
 		if( $category eq 'technical' ) {
 			my $major    = $_->{ deductions }{ major } // 0;
 			my $minor    = $_->{ deductions }{ minor } // 0;
@@ -1007,14 +1032,10 @@ sub _drop_hilo {
 }
 
 # ============================================================
-sub _not_disqualified {
+sub _eligible_to_advance {
 # ============================================================
-	my $athletes = shift;
-	my $group    = shift;
-	return grep {
-		my $athlete = $athletes->[ $_ ];
-		! exists $athlete->{ decision } || ! $athlete->{ decision } =~ /^disqual/i
-	} @$group;
+	my ($athletes, $group, $round) = @_;
+	return grep { !$decision_rank{ $athletes->[ $_ ]{ decision }{ $round } // '' } } @{ $group || [] };
 }
 
 # ============================================================

@@ -12,6 +12,24 @@ my %derived = map { $_ => 1 } qw( athletes file path name ring order pending pla
 my %athlete_fields = map { $_ => 1 } qw( name info id scores adjusted original complete );
 my $json = JSON::XS->new->canonical->allow_nonref;
 
+sub _decimal {
+	my ($value, $fail, $field) = @_;
+	$fail->("invalid $field value") unless defined $value && !ref $value
+		&& $value =~ /\A([+-]?)([0-9]*)(?:\.([0-9]*))?([eE][+-]?[0-9]+)?\z/
+		&& (length($2) || length($3 // ''));
+	my ($sign, $whole, $fraction, $exponent) = ($1, $2, $3, $4);
+	$whole =~ s/^0+(?=[0-9])//;
+	return ($sign eq '-' ? '-' : '') . ($whole || '0') . '.' . (($fraction // '') || '0') . ($exponent // '');
+}
+
+sub _deduction_values {
+	my ($deductions, $fail) = @_;
+	$fail->('expected a deductions object') unless ref $deductions eq 'HASH';
+	return map {
+		$_ => _decimal(exists $deductions->{$_} ? $deductions->{$_} : 0, $fail, "$_ deduction")
+	} qw( major minor );
+}
+
 sub decode {
 	my ($contents, $file) = @_;
 	my $data = { athletes => [], order => {} };
@@ -43,6 +61,11 @@ sub decode {
 			my $quoted = $value =~ /^"/;
 			my $structured = $key !~ /^(?:description|round|state)$/ && $value =~ /^(?:[\[{]|null$|true$|false$)/;
 			$data->{$key} = $quoted || $structured ? $parse_json->($value) : $value;
+			if ($key eq 'judges') {
+				$fail->('judges must be 3, 5, or 7') unless defined $data->{judges}
+					&& !ref $data->{judges} && $data->{judges} =~ /\A[357]\z/;
+				$data->{judges} = int($data->{judges});
+			}
 		} elsif ($row =~ /^#\s+(prelim|semfin|finals)\s*$/) {
 			my $round = $1;
 			$fail->("duplicate round '$round'") if exists $data->{order}{$round};
@@ -62,10 +85,9 @@ sub decode {
 			$fail->("judge '$judge' exceeds panel size") if defined $data->{judges} && $slot >= $data->{judges};
 			$fail->("duplicate score for $round $judge") if defined $athlete->{scores}{$round}[$slot];
 			my $deductions = $parse_json->(pop @fields);
-			$fail->('expected a deductions object') unless ref $deductions eq 'HASH';
-			for my $value (@fields) {
-				$fail->("invalid score '$value'") unless $value =~ /^-?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?$/i;
-			}
+			my %deduction_values = _deduction_values($deductions, $fail);
+			$deductions->{$_} = 0.0 + $deduction_values{$_} for keys %deduction_values;
+			@fields = map { length($_) ? _decimal($_, $fail, 'score') : '' } @fields;
 			my (%technical, %presentation);
 			@technical{@technical} = splice @fields, 0, scalar @technical;
 			@presentation{@presentation} = @fields;
@@ -98,9 +120,8 @@ sub decode {
 		}
 	}
 	$fail->('missing or invalid round header') unless defined $data->{round} && grep { $_ eq $data->{round} } @rounds;
-	for my $key (qw( current judges )) {
-		$fail->("invalid $key header") if exists $data->{$key} && ($data->{$key} !~ /^\d+$/ || ($key eq 'judges' && !$data->{$key}));
-	}
+	$fail->('missing judges header') unless exists $data->{judges};
+	$fail->('invalid current header') if exists $data->{current} && $data->{current} !~ /^\d+$/;
 	$fail->('missing description header') unless defined $data->{description} && !ref $data->{description};
 	$fail->("missing section for active round '$data->{round}'") unless exists $data->{order}{$data->{round}};
 	return $data;
@@ -143,6 +164,10 @@ sub encode {
 	@ids{@{$order{$first_round}}} = (0 .. $#$athletes);
 	my %header = map { $_ => $data->{$_} } grep { !$derived{$_} } keys %$data;
 	$header{current} = $ids{$data->{current} // 0} // 0;
+	my $judges = exists $header{judges} ? $header{judges} : 5;
+	die "UFS write error: judges must be 3, 5, or 7\n"
+		unless defined $judges && !ref $judges && $judges =~ /\A[357]\z/;
+	$header{judges} = int($judges);
 	my @extra_headers = grep { my $key = $_; !grep { $_ eq $key } @headers } sort keys %header;
 	my @lines;
 	for my $key (@headers, @extra_headers) {
@@ -171,10 +196,21 @@ sub encode {
 				my $scores = $athlete->{scores}{$round} || [];
 				for my $slot (0 .. $#$scores) {
 					my $score = $scores->[$slot] or next;
-					push @lines, join "\t", '', $round, ($slot ? "j$slot" : 'r'),
-						(map { $score->{technical}{$_} // 0 } @technical),
-						(map { $score->{presentation}{$_} // 0 } @presentation),
-						$json->encode($score->{deductions} || {});
+					my $judge = $slot ? "j$slot" : 'r';
+					my $fail = sub { die "UFS write error for '$name', $round $judge: $_[0]\n"; };
+					$fail->('judge exceeds panel size') if $slot >= $judges;
+					my @scores = (
+						(map { $score->{technical}{$_} } @technical),
+						(map { $score->{presentation}{$_} } @presentation)
+					);
+					@scores = map { defined $_ && length $_ ? _decimal($_, $fail, 'score') : '' } @scores;
+					my $deductions = $score->{deductions} // {};
+					my %decimals = _deduction_values($deductions, $fail);
+					# JSON::XS may serialize a whole-valued float as an integer.
+					my %fields = (map { $_ => $json->encode($deductions->{$_}) } keys %$deductions);
+					$fields{$_} = $decimals{$_} for keys %decimals;
+					my $deduction_json = '{' . join(',', map { $json->encode($_) . ':' . $fields{$_} } sort keys %fields) . '}';
+					push @lines, join "\t", '', $round, $judge, @scores, $deduction_json;
 				}
 			}
 		}

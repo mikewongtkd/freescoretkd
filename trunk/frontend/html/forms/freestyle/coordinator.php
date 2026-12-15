@@ -227,25 +227,28 @@
 							var rows     = [ 'tec', 'pre', 'sum' ];
 							console.log( scores, adjusted );
 							for( var k = 0; k < n; k++ ) {
-								if( ! scores ) { continue; }
-								let score  = scores[ k ];
-								let points = { display : score => {
-									if( score === null || score === undefined ) { return '-'; }
-									return Object.values( score ).reduce(( a, b ) => parseFloat( a ) + parseFloat( b ), 0.0 ).toFixed( 2 );
-								}};
-								points.tec = points.display( score ? score.technical : {} );
-								points.pre = points.display( score ? score.presentation : {} );
-								points.sum = (parseFloat( points.tec ) + parseFloat( points.pre )).toFixed( 2 );
+								const score = scores?.[ k ];
+								const points = { tec: '', pre: '', sum: '' };
+								if( athlete.score.judgeComplete( round, k ) ) {
+									const total = group => Object.values( group ).reduce( (value, field) => value + Number( field ), 0 );
+									const technical = total( score.technical );
+									const presentation = total( score.presentation );
+									points.tec = technical.toFixed( 2 );
+									points.pre = presentation.toFixed( 2 );
+									points.sum = ( technical + presentation ).toFixed( 2 );
+								}
 								rows.forEach(( key ) => { $( `#j${k}-${key}` ).text( points[ key ] ).removeClass( 'ignore' ); });
 								if( max && min ) {
 									if( k == max.presentation || k == min.presentation ) { $( `#j${k}-pre` ).addClass( 'ignore' ); }
 									if( k == max.technical    || k == min.technical    ) { $( `#j${k}-tec` ).addClass( 'ignore' ); }
 								}
 							}
-							var points = {
-								tec: adjusted.technical ? adjusted.technical.toFixed( 2 ) : '',
-								pre: adjusted.presentation ? adjusted.presentation.toFixed( 2 ) : '',
-								sum: adjusted.total ? adjusted.total.toFixed( 2 ) : '',
+							const decision = athlete.score.decision( round );
+							const scored = athlete.score.complete( round ) && !decision;
+							const points = {
+								tec: scored ? adjusted.technical.toFixed( 2 ) : '',
+								pre: scored ? adjusted.presentation.toFixed( 2 ) : '',
+								sum: decision || (scored ? adjusted.total.toFixed( 2 ) : ''),
 							};
 							rows.forEach(( key ) => { $( `#score-${key}` ).text( points[ key ] ); });
 							// Report range here. // MW

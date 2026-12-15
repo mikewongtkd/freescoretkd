@@ -532,14 +532,14 @@
 			// ===== NEXT BUTTONS
 			refresh.score = ( group, category ) => {
 				if( group == 'technical' ) {
-					var value = parseFloat( score[ group ][ category ] );
+					var value = Number( score[ group ][ category ] );
 					var id    = '#' + category + '-score';
 					var view  = $( id + ' .component-score' );
 					view.html( value.toFixed( 1 ));
 
 				} else if( group == 'deductions' ) {
 					[ 'major', 'minor' ].forEach(( category ) => {
-						var value = parseFloat( score[ group ][ category ] );
+						var value = Number( score[ group ][ category ] );
 						var id    = '#' + category + '-score';
 						var view  = $( id + ' .component-score' );
 						view.html( '-' + value.toFixed( 1 ));
@@ -547,7 +547,7 @@
 
 				} else if( group =='presentation' ) {
 					[ 'creativity', 'harmony', 'energy', 'music' ].forEach(( category ) => {
-						var value = parseFloat( score[ group ][ category ] );
+						var value = Number( score[ group ][ category ] );
 						var id    = '#' + category + '-score';
 						var view  = $( id + ' .component-score' );
 						view.html( value.toFixed( 1 ));

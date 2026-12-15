@@ -1,4 +1,8 @@
 module.exports = Athlete;
+const freestyleScoreFields = {
+	technical: [ 'mft1', 'mft2', 'mft3', 'mft4', 'mft5', 'basic' ],
+	presentation: [ 'creativity', 'harmony', 'energy', 'music' ]
+};
 function Athlete( athlete ) {
 	this.athlete = athlete;
 
@@ -42,7 +46,19 @@ function Athlete( athlete ) {
 		technical:    ( round ) => { return athlete.adjusted[ round ].technical; },
 		presentation: ( round ) => { return athlete.adjusted[ round ].presentation; },
 		deductions:   ( round ) => { return athlete.adjusted[ round ].deductions; },
-		complete:     ( round ) => { return athlete.complete[ round ]; },
+		complete:     ( round ) => { return athlete.complete?.[ round ]; },
+		decision: ( round ) => {
+			const decision = athlete.decision?.[ round ];
+			return decision === 'withdraw' ? 'Withdrawn' : decision === 'disqualify' ? 'Disqualified' : '';
+		},
+		judgeComplete: ( round, judge ) => {
+			const score = athlete.scores?.[ round ]?.[ judge ];
+			return Object.entries( freestyleScoreFields ).every( ([category, fields]) => fields.every( field => {
+				const value = score?.[ category ]?.[ field ];
+				return (typeof value === 'number' || typeof value === 'string')
+					&& String( value ).trim() !== '' && Number.isFinite( Number( value ) );
+			}));
+		},
 	};
 
 };
