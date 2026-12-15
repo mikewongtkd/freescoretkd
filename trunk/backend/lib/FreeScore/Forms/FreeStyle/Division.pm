@@ -165,7 +165,7 @@ sub calculate_round {
 	my $round      = $self->{ round } or return;
 	my $order      = $self->{ order } || {};
 	my $placements = $self->{ placements };
-	if( ! exists $order->{ $round } || ! defined $order->{ $round } || @{$order->{ $round }} == 0 ) {
+	if( ! defined $order->{ $round } ) {
 		if      ( $round eq 'prelim' ) {
 			$order->{ $round } = [( 0 .. $#$athletes )];
 
@@ -258,17 +258,17 @@ sub edit_athletes {
 # ============================================================
 	my $self     = shift;
 	my $edits    = shift;
-	my $athletes = [];
-	foreach my $i ( 0 .. $#$edits ) {
-		my $edit  = $edits->[ $i ];
-		my $j     = $edit->{ order };
-		my $found = $j > 0 && $j < @{ $self->{ athletes }} ? $self->{ athletes }[ $j ] : undef;
-		my $entry = $found ? $found : {};
-
+	my @athletes;
+	my @previous;
+	foreach my $edit (@$edits) {
+		my $i = $edit->{ order };
+		my $found = defined( $i ) && $i =~ /^\d+$/ && $i < @{ $self->{ athletes }};
+		my $entry = $found ? { %{ $self->{ athletes }[ $i ] }} : {};
 		$entry->{ name } = $edit->{ name };
-		push @$athletes, $entry;
-	};
-	$self->{ athletes } = $athletes;
+		push @athletes, $entry;
+		push @previous, $found ? $i : undef;
+	}
+	$self->_replace_roster( \@athletes, \@previous );
 }
 
 # ============================================================
@@ -332,14 +332,16 @@ sub filter_athletes {
 	return if( $#$list == $#{$self->{ athletes }} && all { $self->{ athletes }[ $_ ]{ name } eq $list->[ $_ ]{ name } } (0 .. $#$list));
 
 	# Otherwise filter the list
-	my @athletes = @{ $self->{ athletes }};
-	my $lookup   = { map { $_->{ name } => $_ } @athletes };
-	my $filtered = [ map { $lookup->{ $_->{ name }} } @$list ];
-	my $order    = [ 0 .. $#$list ];
-	my $round    = $self->{ round };
-
-	$self->{ athletes }        = $filtered;
-	$self->{ order }{ $round } = $order;
+	my $athletes = $self->{ athletes };
+	my %indices = map { $athletes->[ $_ ]{ name } => $_ } 0 .. $#$athletes;
+	my @previous = map {
+		my $name = $_->{ name };
+		die "Unknown athlete '$name' in division roster\n" unless exists $indices{ $name };
+		$indices{ $name };
+	} @$list;
+	my @filtered = @$athletes[ @previous ];
+	$self->_replace_roster( \@filtered, \@previous );
+	$self->{ order }{ $self->{ round }} = [0 .. $#filtered];
 
 	return 1;
 }
@@ -801,13 +803,33 @@ sub remove_athlete {
 	my $self = shift;
 	my $i    = shift;
 	return unless $i >= 0 && $i < @{$self->{ athletes }};
-	my $athlete = splice @{$self->{ athletes }}, $i, 1;
-	foreach my $list ( qw( order placement pending )) {
-		next unless exists $self->{ $list };
-		my $j = first_index { $_ == $i } @{ $self->{ list }};
-		splice( @{ $self->{ list }}, $j, 1 );
-	}
+	my @athletes = @{ $self->{ athletes }};
+	my @previous = grep { $_ != $i } 0 .. $#athletes;
+	my $athlete = splice @athletes, $i, 1;
+	$self->_replace_roster( \@athletes, \@previous );
 	return $athlete;
+}
+
+# ============================================================
+sub _replace_roster {
+# ============================================================
+	my ($self, $athletes, $previous) = @_;
+	my %indices;
+	foreach my $i (0 .. $#$previous) {
+		$indices{ $previous->[ $i ] } = $i if defined $previous->[ $i ];
+		$athletes->[ $i ]{ id } = $i;
+	}
+
+	foreach my $field (qw( order placements pending )) {
+		foreach my $ids (values %{ $self->{ $field } || {} }) {
+			next unless ref $ids eq 'ARRAY';
+			@$ids = map { $indices{ $_ } } grep { exists $indices{ $_ } } @$ids;
+		}
+	}
+	my ($first) = grep { exists $self->{ order }{ $_ } } qw( prelim semfin finals );
+	$self->{ order }{ $first } = [0 .. $#$athletes] if defined $first;
+	$self->{ current } = defined $self->{ current } ? $indices{ $self->{ current }} : undef;
+	$self->{ athletes } = $athletes;
 }
 
 # ============================================================

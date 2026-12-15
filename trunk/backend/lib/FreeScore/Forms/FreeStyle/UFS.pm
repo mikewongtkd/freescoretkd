@@ -5,6 +5,7 @@ use JSON::XS;
 
 my @headers = qw( state current judges round description );
 my @rounds = qw( prelim semfin finals );
+my %round_index = map { $rounds[$_] => $_ } 0 .. $#rounds;
 my @technical = qw( mft1 mft2 mft3 mft4 mft5 basic );
 my @presentation = qw( creativity harmony energy music );
 my %derived = map { $_ => 1 } qw( athletes file path name ring order pending placements );
@@ -14,7 +15,7 @@ my $json = JSON::XS->new->canonical->allow_nonref;
 sub decode {
 	my ($contents, $file) = @_;
 	my $data = { athletes => [], order => {} };
-	my ($section, $athlete, $line);
+	my ($section, $first_round, $athlete, $line);
 	my %ids_by_name;
 	my $fail = sub { die "UFS read error in '$file' at line $line: $_[0]\n"; };
 	my $parse_json = sub {
@@ -22,6 +23,14 @@ sub decode {
 		my $decoded = eval { $json->decode( $value ) };
 		$fail->("invalid JSON value: $@") if $@;
 		return $decoded;
+	};
+
+	my $apply_athlete_fields = sub {
+		my ($target, $fields) = @_;
+		for my $key (keys %$fields) {
+			$fail->("invalid or duplicate athlete field '$key'") if $athlete_fields{$key} || exists $target->{$key};
+			$target->{$key} = $fields->{$key};
+		}
 	};
 
 	for my $row (split /\r?\n/, $contents) {
@@ -34,25 +43,19 @@ sub decode {
 			my $quoted = $value =~ /^"/;
 			my $structured = $key !~ /^(?:description|round|state)$/ && $value =~ /^(?:[\[{]|null$|true$|false$)/;
 			$data->{$key} = $quoted || $structured ? $parse_json->($value) : $value;
-		} elsif ($row =~ /^#\s+(prelim|semfin|finals|roster)\s*$/) {
-			$section = $1;
+		} elsif ($row =~ /^#\s+(prelim|semfin|finals)\s*$/) {
+			my $round = $1;
+			$fail->("duplicate round '$round'") if exists $data->{order}{$round};
+			$fail->("round '$round' is out of sequence") if defined $section && $round_index{$round} < $round_index{$section};
+			$first_round //= $round;
+			$section = $round;
 			$athlete = undef;
-			$fail->("duplicate round '$section'") if exists $data->{order}{$section};
 			$data->{order}{$section} = [];
+		} elsif ($row =~ /^#/) {
+			$fail->("unknown header or round section '$row'");
 		} elsif ($row =~ /^\t/) {
 			$fail->('athlete detail before athlete row') unless $athlete;
 			my (undef, $round, $judge, @fields) = split /\t/, $row, -1;
-			# Preserve additional athlete fields, including penalties and decisions.
-			if ($round eq 'data') {
-				$fail->('invalid athlete data row') if @fields;
-				my $extra = $parse_json->($judge // '');
-				$fail->('invalid athlete data object') unless ref $extra eq 'HASH';
-				for my $key (keys %$extra) {
-					$fail->("invalid or duplicate athlete field '$key'") if $athlete_fields{$key} || exists $athlete->{$key};
-					$athlete->{$key} = $extra->{$key};
-				}
-				next;
-			}
 			$fail->('invalid score row') unless defined $judge && grep { $_ eq $round } @rounds;
 			$fail->('invalid judge or score column count') unless $judge =~ /^(?:r|j[1-9][0-9]*)$/ && @fields == 11;
 			my $slot = $judge eq 'r' ? 0 : substr($judge, 1);
@@ -75,12 +78,19 @@ sub decode {
 			$fail->('invalid athlete row') if !length($name) || @extra;
 			$name = $parse_json->($name) if $name =~ /^"/;
 			$fail->('invalid athlete name') if !defined($name) || ref($name) || !length($name);
-			my $info = defined $metadata && length $metadata ? $parse_json->($metadata) : {};
-			$fail->('expected an athlete info object') unless ref $info eq 'HASH';
+			my $fields = defined $metadata && length $metadata ? $parse_json->($metadata) : {};
+			$fail->('expected an athlete metadata object') unless ref $fields eq 'HASH';
 			my $id = $ids_by_name{$name};
 			if (!defined $id) {
+				$fail->("athlete '$name' is missing from the first round '$first_round'") if $section ne $first_round;
 				$id = $ids_by_name{$name} = @{$data->{athletes}};
-				push @{$data->{athletes}}, { id => $id, name => $name, info => $info };
+				# Earlier files put the info object itself in this column.
+				my $record = { id => $id, name => $name, info => $fields };
+				if (ref $fields->{info} eq 'HASH') {
+					$record->{info} = delete $fields->{info};
+					$apply_athlete_fields->($record, $fields);
+				}
+				push @{$data->{athletes}}, $record;
 			}
 			$athlete = $data->{athletes}[$id];
 			$fail->("duplicate athlete '$name' in $section") if grep { $_ == $id } @{$data->{order}{$section}};
@@ -92,8 +102,7 @@ sub decode {
 		$fail->("invalid $key header") if exists $data->{$key} && ($data->{$key} !~ /^\d+$/ || ($key eq 'judges' && !$data->{$key}));
 	}
 	$fail->('missing description header') unless defined $data->{description} && !ref $data->{description};
-	delete $data->{order}{roster};
-	$data->{order}{$data->{round}} //= [0 .. $#{$data->{athletes}}];
+	$fail->("missing section for active round '$data->{round}'") unless exists $data->{order}{$data->{round}};
 	return $data;
 }
 
@@ -101,27 +110,37 @@ sub encode {
 	my ($data) = @_;
 	my $athletes = $data->{athletes};
 	my %order = %{$data->{order} || {}};
-	$order{$data->{round}} //= [0 .. $#$athletes];
+	my $active = $data->{round};
+	die "UFS write error: missing or invalid active round\n" unless defined $active && exists $round_index{$active};
+	$order{$active} = [0 .. $#$athletes] unless keys %order;
+	die "UFS write error: missing section for active round '$active'\n" unless exists $order{$active};
+	for my $round (keys %order) {
+		die "UFS write error: invalid order for '$round'\n" unless exists $round_index{$round} && ref $order{$round} eq 'ARRAY';
+	}
 	my @sections = grep { exists $order{$_} } @rounds;
-	my %assigned = map { $_ => 1 } map { @{$order{$_}} } @sections;
-	# Keep athletes who have no round assignment in a separate roster section.
-	my @unassigned = grep { !$assigned{$_} } 0 .. $#$athletes;
-	if (@unassigned) {
-		$order{roster} = \@unassigned;
-		push @sections, 'roster';
+	my $first_round = $sections[0];
+	my %membership;
+	for my $section (@sections) {
+		for my $id (@{$order{$section}}) {
+			die "UFS write error: invalid athlete index in '$section'\n"
+				unless defined $id && $id =~ /^(?:0|[1-9][0-9]*)$/ && $id <= $#$athletes;
+			die "UFS write error: duplicate athlete index '$id' in '$section'\n"
+				if $membership{$id}{$section}++;
+			die "UFS write error: athlete '$athletes->[$id]{name}' is missing from the first round '$first_round'\n"
+				unless $membership{$id}{$first_round};
+		}
+	}
+	for my $id (0 .. $#$athletes) {
+		die "UFS write error: athlete '$athletes->[$id]{name}' is missing from the first round '$first_round'\n"
+			unless $membership{$id}{$first_round};
 	}
 	my %names;
 	for my $athlete (@$athletes) {
 		my $name = $athlete->{name};
 		die "UFS write error: duplicate athlete name '$name'\n" if $names{$name}++;
 	}
-	my (%ids, %seen, %membership);
-	for my $section (@sections) {
-		$membership{$_}{$section} = 1 for @{$order{$section}};
-	}
-	for my $id (map { @{$order{$_}} } @sections) {
-		$ids{$id} = scalar keys %ids unless exists $ids{$id};
-	}
+	my %ids;
+	@ids{@{$order{$first_round}}} = (0 .. $#$athletes);
 	my %header = map { $_ => $data->{$_} } grep { !$derived{$_} } keys %$data;
 	$header{current} = $ids{$data->{current} // 0} // 0;
 	my @extra_headers = grep { my $key = $_; !grep { $_ eq $key } @headers } sort keys %header;
@@ -139,12 +158,14 @@ sub encode {
 			my $athlete = $athletes->[$id];
 			my $name = $athlete->{name};
 			my $label = $name =~ /^(?:#|"|\s)|[\t\r\n]/ ? $json->encode($name) : $name;
-			push @lines, join "\t", $label, $json->encode($athlete->{info} || {});
-			my $first = !$seen{$id}++;
+			my $first = $section eq $first_round;
+			my @row = ($label);
 			if ($first) {
-				my %extra = map { $_ => $athlete->{$_} } grep { !$athlete_fields{$_} } keys %$athlete;
-				push @lines, join("\t", '', 'data', $json->encode(\%extra)) if keys %extra;
+				my %fields = map { $_ => $athlete->{$_} } grep { !$athlete_fields{$_} } keys %$athlete;
+				$fields{info} = $athlete->{info} || {};
+				push @row, $json->encode(\%fields) if keys %fields > 1 || keys %{$fields{info}};
 			}
+			push @lines, join "\t", @row;
 			for my $round (@rounds) {
 				next unless $round eq $section || ($first && !$membership{$id}{$round});
 				my $scores = $athlete->{scores}{$round} || [];

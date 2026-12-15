@@ -92,9 +92,20 @@
 			// ===== BEHAVIOR
 			$( function() {
 				var validate = {};
+				let originalRoster;
 				init.editAthletes = function() {
-					division.athletes = athletes.doc.getValue().split( "\n" ).map( name => name.trim() )
-						.filter( Boolean ).map( name => ({ name }) );
+					const names = athletes.doc.getValue().split( "\n" ).map( name => name.trim() ).filter( Boolean );
+					division.athletes = names.map( name => ({ name }) );
+					if( originalRoster ) {
+						const indices = new Map( names.map( (name, i) => [ name, i ] ) );
+						const rounds = [ 'prelim', 'semfin', 'finals' ].filter( round => Array.isArray( originalRoster.order[ round ] ) );
+						division.order = {};
+						for( const [i, round] of rounds.entries() ) {
+							division.order[ round ] = i === 0 ? names.map( (name, id) => id )
+								: originalRoster.order[ round ].map( id => indices.get( originalRoster.names[ id ] ) ).filter( id => id !== undefined );
+						}
+						division.current = indices.get( originalRoster.names[ originalRoster.current ] );
+					}
 					validate.input();
 				};
 				athletes.editor.on( 'change', ( cm, change ) => {
@@ -102,9 +113,9 @@
 				});
 
 				init.athletes = ( division ) => {
-					var list = division.athletes;
-					var text = list.map( ( element ) => { return element.name; }).join( "\n" );
-					athletes.doc.setValue( text );
+					const names = division.athletes.map( athlete => athlete.name );
+					originalRoster = { names, order: division.order || {}, current: division.current };
+					athletes.doc.setValue( names.join( "\n" ) );
 				};
 
 				validate.athletes = {};
@@ -207,7 +218,8 @@
 			};
 			ws.onmessage = function( response ) {
 				var update = JSON.parse( response.data );
-				if( update.error ) {
+				const writeConflict = update.type === 'division' && update.action === 'write error' && update.division;
+				if( update.error && !writeConflict ) {
 					$( '#user-message' ).text( update.error );
 					return;
 				}
@@ -236,7 +248,7 @@
 						sound.send.play();
 						bootbox.alert( "Division " + division.name.toUpperCase() + " saved.", () => { window.close(); } );
 
-					} else if( update.action == 'write error' ) {
+					} else if( writeConflict ) {
 						const division = update.division;
 						sound.next.play();
 						bootbox.dialog({
