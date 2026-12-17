@@ -65,6 +65,12 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 					ws.send( request.json );
 			};
 
+			const divisionRoundName = ( bracketSize, groupCount ) => {
+				const size = bracketSize * 2 ** Math.ceil( Math.log2( groupCount ));
+				const names = { 8: 'Quarter-Finals', 4: 'Semi-Finals', 2: 'Finals' };
+				return names[ size ] || `Round of ${size}`;
+			};
+
 			var display = {
 				bracket : {
 					athlete: ( division, name, table, col, row ) => {
@@ -101,7 +107,7 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 						let id     = `#${division.name}-${col}-${row}`;
 						table.find( id ).css( `border-${line}`, color );
 					},
-					tree: ( division, table, cols, rows ) => {
+					tree: ( division, table, cols, rows, start ) => {
 						let depth = (cols - 1);
 						let n     = 2 ** depth;
 						let div   = new Division( division );
@@ -140,7 +146,6 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 							ro4  : [[ 0, 1 ], [ 0, 5 ], [ 1, 3 ]],
 							ro2  : [[ 0, 1 ]]
 						};
-						let start   = division.rounds.find( round => round.match( /^ro/i ));
 						let matches = division.rounds.reduce(( matches, round ) => matches.concat( div.bracket.matches( round )), []);
 						for( let mnum = 1; mnum <= matches.length; mnum++ ) {
 							let match    = mnum <= matches.length ? matches[ mnum - 1 ] : null;
@@ -159,7 +164,7 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 					}
 				},
 				results : {
-					table : division => {
+					table : ( division, groupCount ) => {
 						if( <?= $divid === null ? 'false' : "! division.name.match( /$divid/i )" ?> ) { return; }
 						if( <?= $ring  == 'staging' ? 'false' : "division.ring != {$ring}" ?> ) { return; }
 						let summary = `<h3>${division.name.toUpperCase()}: ${division.description}</h3>`;
@@ -208,12 +213,14 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 						// ============================================================
 						// SINGLE ELIMINATION
 						// ============================================================
-						if( rounds.find( round => round.code.match( /^ro/ ))) {
+						const bracketRounds = rounds.filter( round => /^ro/.test( round.code ));
+						const firstBracketRound = bracketRounds.findIndex( round => division.order?.[ round.code ]?.length );
+						if( firstBracketRound >= 0 ) {
 							let header = $( '<h4 style="margin-top: 2em;">Bracket</h4>' );
 							let table  = $( '<table width="100%" />' );
 							let thead  = $( '<thead />' );
 							let tbody  = $( '<tbody />' );
-							let first  = rounds.find( round => round.code.match( /^ro/ ) && division.order?.[ round.code ]);
+							let first  = bracketRounds[ firstBracketRound ];
 							let size   = parseInt( first?.code?.replace( /^ro/, '' ));
 							let depth  = Math.ceil( Math.log( size ) / Math.log( 2 ));
 							let rows   = (size * 2) - 1;
@@ -222,7 +229,7 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 
 							for( let i = 0; i < cols; i++ ) {
 								if( i < cols - 1 ) {
-									let round = rounds[ i ];
+									let round = bracketRounds[ firstBracketRound + i ];
 									let id    = `${division.name}-${round.code}`;
 									let th    = $( `<th class="cell${cols}" id="${id}" style="padding-bottom: 2em;">${round.name}</th>` );
 									tr.append( th );
@@ -246,7 +253,16 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 
 							table.append( thead, tbody );
 
-							display.bracket.tree( division, table, cols, rows );
+							if( groupCount > 1 ) {
+								const footer = $( '<tr />' );
+								for( let i = 0; i < cols; i++ ) {
+									const name = divisionRoundName( size / 2 ** i, groupCount );
+									footer.append( $( '<td />' ).addClass( `cell${cols}` ).text( `Division ${name}` ));
+								}
+								table.append( $( '<tfoot />' ).append( footer ));
+							}
+
+							display.bracket.tree( division, table, cols, rows, first.code );
 
 							tables.push( header, table );
 
@@ -257,11 +273,10 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 								let s     = division.name.match( pairteam ) ? 's' : '';
 								thead.append( `<tr><th class="place">Place</th><th class="name">Name${s}</th><th class="usatid">USAT ID${s}</th><th class="score">Matches Won</th><th>Top Round</th></tr>` );
 								table.append( thead, tbody );
-								tables.push( `<h4>Single Elimination Summary</h4><p>Tallying wins over the Quarter-Finals (Ro8), Semi-Finals (Ro4), and Finals (Ro2) Rounds</p>`, table );
+								tables.push( `<h4>Single Elimination Summary</h4><p>Top Round refers to the round in the overall division.</p>`, table );
 
 								let placements = defined( division?.placement ) && ('ro2' in division.placement) ? division.placement[ 'ro2' ] : [];
 								let maxwins    = placements.length;
-								let trmap      = { 1: 'Finals', 2: 'Finals', 3: 'Semi-Finals', 5: 'Quarter-Finals', 9: 'Round of 16', 17: 'Round of 32', 33: 'Round of 64', 65: 'Round of 128', 129: 'Round of 256' };
 
 								placements.forEach(( athletes, i ) => {
 									let place = placements.filter(( p, j ) => ( j < i )).reduce(( acc, cur ) => acc + cur.length, 0 ) + 1;
@@ -270,8 +285,8 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 										let name     = athlete.name;
 										let usatid   = athlete?.info?.usatid ? athlete.info.usatid.replace( /,/g, ', ' ) : '';
 										let wins     = maxwins - (i + 1);
-										let topround = trmap[ place ];
-										topround = division.description.match( /group/i ) ? `Group Stage ${topround}` : topround;
+										const bracketSize = 2 ** Math.max( 1, Math.ceil( Math.log2( place )));
+										const topround = divisionRoundName( bracketSize, groupCount );
 										tbody.append( `<tr><td>${ordinal( place )}</td><td class="name">${name}</td><td class="usatid">${usatid}</td><td class="score">${wins}</td><td>${topround}</td></tr>` );
 									})
 								});
@@ -359,7 +374,16 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 					read : update => {
 						let divisions = update.divisions.sort(( a, b ) => a.name.localeCompare( b.name ));
 						$( '#report-tabular' ).empty();
-						divisions.forEach( division => { display.results.table( division ); });
+						const groupCounts = new Map();
+						const groupBase = division => /\bgroup\b/i.test( division.description ) && /[a-z]$/i.test( division.name )
+							? division.name.slice( 0, -1 ).toLowerCase() : null;
+						divisions.forEach( division => {
+							const base = groupBase( division );
+							if( base !== null ) { groupCounts.set( base, (groupCounts.get( base ) || 0) + 1 ); }
+						});
+						divisions.forEach( division => {
+							display.results.table( division, groupCounts.get( groupBase( division )) || 1 );
+						});
 					}
 				}
 			};
