@@ -152,18 +152,25 @@ h2, h3 {
 						}
 
 						// ===== DRAW THE MATCHES
-						let mcoords = {
-							ro32 : [[ 0, 1 ], [ 0, 33 ], [ 0, 49 ], [ 0, 17 ], [ 0, 25 ], [ 0, 57 ], [ 0, 41 ], [ 0, 9 ], [ 0, 13 ], [ 0, 45 ], [ 0, 61 ], [ 0, 29 ], [ 0, 21 ], [ 0, 53 ], [ 0, 37 ], [ 0, 5 ], [ 1, 3 ], [ 1, 35 ], [ 1, 51 ], [ 1, 19 ], [ 1, 27 ], [ 1, 59 ], [ 1, 43 ], [ 1, 11 ], [ 2, 7 ], [ 2, 39 ], [ 2, 55 ], [ 2, 23 ], [ 3, 15 ], [ 3, 47 ], [ 4, 31 ]],
-							ro16 : [[ 0, 1 ], [ 0, 17 ], [ 0, 25 ], [ 0, 9 ], [ 0, 13 ], [ 0, 29 ], [ 0, 21 ], [ 0, 5 ], [ 1, 3 ], [ 1, 19 ], [ 1, 27 ], [ 1, 11 ], [ 2, 7 ], [ 2, 23 ], [ 3, 15 ]],
-							ro8  : [[ 0, 1 ], [ 0, 9 ], [ 0, 13 ], [ 0, 5 ], [ 1, 3 ], [ 1, 11 ], [ 2, 7 ]],
-							ro4  : [[ 0, 1 ], [ 0, 5 ], [ 1, 3 ]],
-							ro2  : [[ 0, 1 ]]
-						};
+						function mcoords( start, mnum ) {
+							const depth = Math.ceil(Math.log2(parseInt( start.replace( /^ro/, '' ))));
+							let x = depth - Math.floor( Math.log2( 2 ** depth - mnum )) - 1;
+							let k = depth - x - 1; // Distance from the finals
+							let i = mnum - 2 ** depth + 2 ** (k + 1) - 1; // Round-local match index
+							let p = 0;
+
+							for (let j = 0; j < k; j++) {
+								p = 2 * p + Math.floor((i + 2 ** j) / 2 ** (j + 1)) % 2;
+							}
+
+						    let y = 2 ** (x + 1) - 1 + p * 2 ** (x + 2);
+							return [ x, y ];
+						}
+
 						let start   = `ro${n}`;
-						let mcoord  = mcoords[ start ];
 						let matches = div.bracket.matches( start );
 						for( let mnum = 1; mnum < n; mnum++ ) {
-							let [ i, j ] = mcoord[ mnum - 1 ];
+							let [ i, j ] = mcoords( start, mnum );
 							let id       = `#${division.name}-${i}-${j}`;
 							table.find( id ).html( `<div class="matchnum">Match ${mnum}</div>` ).css({ 'position' : 'relative' });
 							let match  = mnum <= matches.length ? matches[ mnum - 1 ] : null;

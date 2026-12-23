@@ -1,6 +1,6 @@
 <?php 
-	include( __DIR__ . './../../../session.php' );
-	include( __DIR__ . '/../../../include/php/config.php' ); 
+	include( __DIR__ . '/../../../../session.php' );
+	include( __DIR__ . '/../../../../include/php/config.php' ); 
 
 	$divid = isset( $_GET[ 'divid' ]) ? $_GET[ 'divid' ] : null;
 	$ring  = isset( $_GET[ 'ring' ])  ? $_GET[ 'ring' ]  : null;
@@ -8,18 +8,18 @@
 ?>
 <html>
 	<head>
-		<link href="../../../include/bootstrap/css/bootstrap.min.css" rel="stylesheet" />
-		<link href="../../../include/alertify/css/alertify.min.css" rel="stylesheet" />
-		<link href="../../../include/alertify/css/themes/default.min.css" rel="stylesheet" />
-		<script src="../../../include/jquery/js/jquery.js"></script>
-		<script src="../../../include/jquery/js/jquery-ui.min.js"></script>
-		<script src="../../../include/bootstrap/js/bootstrap.min.js"></script>
-		<script src="../../../include/alertify/alertify.min.js"></script>
-		<script src="../../../include/js/freescore.js"></script>
-		<script src="../../../include/js/forms/worldclass/form.class.js"></script>
-		<script src="../../../include/js/forms/worldclass/score.class.js"></script>
-		<script src="../../../include/js/forms/worldclass/athlete.class.js"></script>
-		<script src="../../../include/js/forms/worldclass/division.class.js"></script>
+		<link href="../../../../include/bootstrap/css/bootstrap.min.css" rel="stylesheet" />
+		<link href="../../../../include/alertify/css/alertify.min.css" rel="stylesheet" />
+		<link href="../../../../include/alertify/css/themes/default.min.css" rel="stylesheet" />
+		<script src="../../../../include/jquery/js/jquery.js"></script>
+		<script src="../../../../include/jquery/js/jquery-ui.min.js"></script>
+		<script src="../../../../include/bootstrap/js/bootstrap.min.js"></script>
+		<script src="../../../../include/alertify/alertify.min.js"></script>
+		<script src="../../../../include/js/freescore.js"></script>
+		<script src="../../../../include/js/forms/worldclass/form.class.js"></script>
+		<script src="../../../../include/js/forms/worldclass/score.class.js"></script>
+		<script src="../../../../include/js/forms/worldclass/athlete.class.js"></script>
+		<script src="../../../../include/js/forms/worldclass/division.class.js"></script>
 		<style>
 h3 { page-break-after: avoid; }
 h4 { page-break-before: avoid; page-break-after: avoid; }
@@ -139,23 +139,31 @@ table .cell2 { font-size: 9pt; width: 50%;   }
 						}
 
 						// ===== DRAW THE MATCHES
-						let mcoords = {
-							ro32 : [[ 0, 1 ], [ 0, 33 ], [ 0, 49 ], [ 0, 17 ], [ 0, 25 ], [ 0, 57 ], [ 0, 41 ], [ 0, 9 ], [ 0, 13 ], [ 0, 45 ], [ 0, 61 ], [ 0, 29 ], [ 0, 21 ], [ 0, 53 ], [ 0, 37 ], [ 0, 5 ], [ 1, 3 ], [ 1, 35 ], [ 1, 51 ], [ 1, 19 ], [ 1, 27 ], [ 1, 59 ], [ 1, 43 ], [ 1, 11 ], [ 2, 7 ], [ 2, 39 ], [ 2, 55 ], [ 2, 23 ], [ 3, 15 ], [ 3, 47 ], [ 4, 31 ]],
-							ro16 : [[ 0, 1 ], [ 0, 17 ], [ 0, 25 ], [ 0, 9 ], [ 0, 13 ], [ 0, 29 ], [ 0, 21 ], [ 0, 5 ], [ 1, 3 ], [ 1, 19 ], [ 1, 27 ], [ 1, 11 ], [ 2, 7 ], [ 2, 23 ], [ 3, 15 ]],
-							ro8  : [[ 0, 1 ], [ 0, 9 ], [ 0, 13 ], [ 0, 5 ], [ 1, 3 ], [ 1, 11 ], [ 2, 7 ]],
-							ro4  : [[ 0, 1 ], [ 0, 5 ], [ 1, 3 ]],
-							ro2  : [[ 0, 1 ]]
-						};
+						function mcoords( start, mnum ) {
+							const depth = Math.ceil(Math.log2(parseInt( start.replace( /^ro/, '' ))));
+							let x = depth - Math.floor( Math.log2( 2 ** depth - mnum )) - 1;
+							let k = depth - x - 1; // Distance from the finals
+							let i = mnum - 2 ** depth + 2 ** (k + 1) - 1; // Round-local match index
+							let p = 0;
+
+							for (let j = 0; j < k; j++) {
+								p = 2 * p + Math.floor((i + 2 ** j) / 2 ** (j + 1)) % 2;
+							}
+
+						    let y = 2 ** (x + 1) - 1 + p * 2 ** (x + 2);
+							return [ x, y ];
+						}
+
 						let matches = division.rounds.reduce(( matches, round ) => matches.concat( div.bracket.matches( round )), []);
 						for( let mnum = 1; mnum <= matches.length; mnum++ ) {
 							let match    = mnum <= matches.length ? matches[ mnum - 1 ] : null;
-							let [ i, j ] = mcoords[ start ][ mnum - 1 ];
+							let [ i, j ] = mcoords( start, mnum );
 							let id       = `#${division.name}-${i}-${j}`;
 							table.find( id ).html( `<div class="tree-match-num">Match ${mnum}</div>` ).css({ 'position' : 'relative' });
 							if( match ) {
 								display.bracket.athletes( div, match, table, i, j);
 								if( mnum == matches.length && defined( match.winner )) {
-									let [ i, j ] = mcoords[ start ][ mnum - 1 ];
+									let [ i, j ] = mcoords( start, mnum );
 									let athlete  = div.athlete( match.winner );
 									display.bracket.athlete( div, `<b>${athlete.name()}</b>`, table, i + 1, j );
 								}
