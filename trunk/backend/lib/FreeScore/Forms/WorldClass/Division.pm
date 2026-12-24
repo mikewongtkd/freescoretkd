@@ -918,7 +918,7 @@ sub write {
 #** @method ()
 #   @brief Writes the division to the database
 #*
-	my $self    = shift;
+	my ($self, %options) = @_;
 
 	$self->update_status();
 	$self->{ current } = $self->athletes_in_round( 'first' ) unless defined $self->{ current };
@@ -939,6 +939,11 @@ sub write {
 
 	# ===== PREPARE THE PLACEMENTS AND PENDING ATHLETES
 	$self->{ placement } = {} unless exists $self->{ placement } && defined $self->{ placement };
+	my $merge;
+	if( !$options{ skip_merge } && ($self->is_flight() || $self->is_group()) ) {
+		require FreeScore::Forms::WorldClass;
+		$merge = FreeScore::Forms::WorldClass->prepare_automatic_merge( $self );
+	}
 	my $flight = '';
 	if( $self->is_flight()) { $flight = "id:$self->{ flight }{ id };group:" . join( ",", @{ $self->{ flight }{ group }}) . ";state:$self->{ flight }{ state }"; }
 
@@ -977,6 +982,11 @@ sub write {
 	close FILE or die "Database Write Error: Can't close '$self->{ file }': $!\n";
 	chmod 0666, $self->{ file };
 
+	if( $merge ) {
+		# The score is already saved. Report merge errors without rejecting it.
+		eval { $merge->() };
+		warn "Automatic merge for $self->{ name } failed: $@" if $@;
+	}
 	return 1;
 }
 

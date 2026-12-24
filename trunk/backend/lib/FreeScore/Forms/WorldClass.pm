@@ -132,7 +132,7 @@ sub get_only {
 # ============================================================
 sub merge_flights {
 # ============================================================
-	my ($self, $divid, $destination) = @_;
+	my ($self, $divid, $destination, $automatic) = @_;
 	$destination //= $self->{ name };
 	die "Invalid semifinal destination\n" unless $destination eq 'staging' || $destination =~ /\A[0-9]+\z/;
 	$destination = int( $destination ) if $destination ne 'staging';
@@ -143,10 +143,11 @@ sub merge_flights {
 	my ($base) = $divid =~ /\A([\w.]+)[a-z]\z/i;
 	die "Invalid flight name $divid\n" unless defined $base;
 
-	my ($lock, @locations) = _lock_merge( $root, $base );
+	my ($lock, @locations) = $automatic ? @$automatic : _lock_merge( $root, $base );
 	my $load = sub {
 		my ($id) = @_;
 		my @found = grep { -f "$root/$_/div.$id.txt" } @locations;
+		return if $automatic && !@found;
 		die "Flight $id not found\n" unless @found;
 		die "Flight $id occurs in multiple locations: @found\n" if @found > 1;
 		my $location = $found[0];
@@ -166,14 +167,17 @@ sub merge_flights {
 	my (@flights, @advance);
 	my %rings = ( $destination => 1 );
 	for my $location (@locations) {
+		return if $automatic && -e "$root/$location/div.$base.txt";
 		die "Division $base already exists in $location\n" if -e "$root/$location/div.$base.txt";
 	}
 	for my $id (@group) {
 		my $flight = $id eq $divid ? $selected : $load->( $id );
+		return if $automatic && !$flight;
 		my $meta = $flight->{ flight };
 		die "Flight $id has inconsistent group information\n" unless $meta
 			&& $meta->{ id } eq substr( $id, -1 )
 			&& join( ',', sort @{ $meta->{ group } } ) eq join( ',', sort @group );
+		return if $automatic && $meta->{ state } ne 'complete';
 		die "Flight $id is not complete\n" unless $meta->{ state } eq 'complete';
 		$rings{ $flight->{ ring } } = 1;
 		push @flights, $flight;
@@ -222,26 +226,12 @@ sub merge_flights {
 }
 
 # ============================================================
-sub _lock_merge {
-# ============================================================
-	my ($root, $base) = @_;
-	# All callers for the same division lock the same file, regardless of ring.
-	open my $lock, '>>', "$root/.merge-$base.lock" or die "Cannot open merge lock: $!\n";
-	flock( $lock, LOCK_EX ) or die "Cannot lock $base: $!\n";
-
-	opendir my $dir, $root or die "Cannot read $root: $!\n";
-	my @locations = grep { /\A(?:staging|ring[0-9]+)\z/ && -d "$root/$_" } readdir $dir;
-	closedir $dir;
-	return ($lock, @locations);
-}
-
-# ============================================================
 sub merge_groups {
 # ============================================================
-	my ($self, $base) = @_;
+	my ($self, $base, $automatic) = @_;
 	die "Invalid division name\n" unless defined $base && $base =~ /\A[\w.]+\z/;
 	my $root = dirname( $self->{ path } );
-	my ($lock, @locations) = _lock_merge( $root, $base );
+	my ($lock, @locations) = $automatic ? @$automatic : _lock_merge( $root, $base );
 	my (%groups, $stage);
 	for my $location (@locations) {
 		my $path = "$root/$location";
@@ -263,13 +253,18 @@ sub merge_groups {
 	}
 
 	my @letters = sort keys %groups;
+	return if $automatic && @letters < 2;
 	die "At least two groups are required for $base\n" unless @letters >= 2;
 	my (%winners, %names);
 	for my $i (0 .. $#letters) {
 		my $letter = $letters[$i];
+		return if $automatic && $letter ne chr( ord('A') + $i );
 		die "Missing Group " . chr( ord('A') + $i ) . " for $base\n" unless $letter eq chr( ord('A') + $i );
 		my $group = $groups{$letter};
-		die "Group $group->{ name } is not complete\n" unless $group->round_complete( 'ro2' );
+		unless( $group->round_complete( 'ro2' )) {
+			return if $automatic;
+			die "Group $group->{ name } is not complete\n";
+		}
 		my $matches = $group->method( 'ro2' )->matches();
 		die "Group $group->{ name } has no final match\n" unless $matches;
 		my $winner = $matches->first()->winner();
@@ -284,8 +279,10 @@ sub merge_groups {
 		my %slots;
 		for my $athlete (@{ $stage->{ athletes } }) {
 			my ($letter) = $athlete->{ name } =~ /\AWinner of Group ([a-z])\z/i;
+			return if $automatic && !defined $letter;
 			die "Division $base already has contestants or an invalid placeholder\n" unless defined $letter;
 			$letter = uc $letter;
+			return if $automatic && !$winners{$letter};
 			die "Unexpected or duplicate placeholder for Group $letter in $base\n" if !$winners{$letter} || $slots{$letter}++;
 			die "Division $base already has scores\n" if any { defined $_ && $_->started() } values %{ $athlete->{ scores } || {} };
 			@$athlete{qw( name info )} = @{ $winners{$letter} }{qw( name info )};
@@ -491,6 +488,55 @@ sub write_draws {
 }
 
 # ============================================================
+sub prepare_automatic_merge {
+# ============================================================
+	my ($class, $division) = @_;
+	my $id = $division->{ name };
+	my ($base) = $id =~ /\A([\w.]+)[a-z]\z/i;
+	return unless defined $base;
+	my ($path, $location) = $division->{ file } =~ m{\A((?:.*/)?(staging|ring[0-9]+))/div\.\Q$id\E\.txt\z};
+	return unless defined $location;
+	my $ring = $location eq 'staging' ? $location : int( substr( $location, 4 ));
+	my $progress = bless { path => $path, name => $ring, divisions => [ $division ] }, $class;
+
+	# Hold the same lock across the source write and the cross-ring scan.
+	my $locked = [ _lock_merge( dirname( $path ), $base ) ];
+	if( $division->is_flight() && -f $division->{ file } ) {
+		# A different ring may have merged this flight since it was loaded.
+		open my $fh, '<', $division->{ file } or die "Cannot read $division->{ file }: $!\n";
+		while( my $line = <$fh> ) {
+			last unless $line =~ /^#/;
+			next unless $line =~ /^# flight=/;
+			$division->{ flight }{ state } = 'merged' if $line =~ /;state:merged\s*$/;
+			last;
+		}
+	}
+	return sub {
+		if( $division->is_flight() ) {
+			return unless $division->{ flight }{ state } eq 'complete';
+			my $merged = $progress->merge_flights( $id, $ring, $locked );
+			$division->{ flight }{ state } = 'merged' if $merged;
+		} elsif( $division->round_complete( 'ro2' ) ) {
+			$progress->merge_groups( $base, $locked );
+		}
+	};
+}
+
+# ============================================================
+sub _lock_merge {
+# ============================================================
+	my ($root, $base) = @_;
+	# All callers for the same division lock the same file, regardless of ring.
+	open my $lock, '>>', "$root/.merge-$base.lock" or die "Cannot open merge lock: $!\n";
+	flock( $lock, LOCK_EX ) or die "Cannot lock $base: $!\n";
+
+	opendir my $dir, $root or die "Cannot read $root: $!\n";
+	my @locations = grep { /\A(?:staging|ring[0-9]+)\z/ && -d "$root/$_" } readdir $dir;
+	closedir $dir;
+	return ($lock, @locations);
+}
+
+# ============================================================
 sub _publish_merge {
 # ============================================================
 # Prepare every file before replacing any flight. Keep the original inodes
@@ -502,7 +548,7 @@ sub _publish_merge {
 	my $ok = eval {
 		for my $division (@flights, $merged) {
 			local $division->{ file } = "$work/$division->{ name }.new";
-			$division->write();
+			$division->write( skip_merge => 1 );
 		}
 		for my $flight (@flights) {
 			my $name = $flight->{ name };

@@ -1,4 +1,5 @@
 package FreeScore::Forms::Recognized;
+use lib qw( /usr/local/freescore/lib );
 use FreeScore;
 use FreeScore::Forms;
 use FreeScore::Forms::Recognized::Division;
