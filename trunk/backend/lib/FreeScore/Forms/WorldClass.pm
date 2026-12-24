@@ -1,4 +1,5 @@
 package FreeScore::Forms::WorldClass;
+use lib qw( /usr/local/freescore/lib );
 use FreeScore;
 use FreeScore::Forms;
 use FreeScore::Forms::WorldClass::Division;
@@ -6,7 +7,7 @@ use Clone qw( clone );
 use base qw( FreeScore::Forms );
 use List::Util qw( all first min max shuffle );
 use List::MoreUtils qw( first_index part );
-use Math::Utils qw( ceil );
+use POSIX qw( ceil );
 use File::Slurp qw( read_file );
 use JSON::XS;
 use Data::Dumper;
@@ -133,9 +134,10 @@ sub make_top_player_stage {
 	my $self  = shift;
 	my $divid = shift;
 	my $group = [ grep { $_->{ name } =~ /^$divid/i } @{ $self->{ divisions }}];
+	my $stage = [];
 	return unless $#$group >= 0;
 
-	my ($stage, $group) = part { $_->is_group() ? 1: 0 } @$group;
+	($stage, $group) = part { $_->is_group() ? 1: 0 } @$group;
 	my $wanted = [ map { $_->{ name } =~ /winner of group ([a-z])/i; lc $1; } @{$stage->{ athletes }}];
 	my $have   = [ map { $_->{ name } =~ /([a-z])$/i; lc $1; } @$group];
 
@@ -152,10 +154,10 @@ sub make_top_player_stage {
 	die "Missing groups " . list( @$missing ) . " for " . uc( $divid ) . "\n" unless @$missing == 0;
 
 	# Find the winners of each group
-	foreach my $division (@group) {
+	foreach my $division (@$group) {
 		die "Group $division->{ name } is not complete" unless $division->round_complete( 'ro2' );
 		my ($letter) = map { lc } $division->{ name } =~ /([a-z])$/i;
-		my $athletes = $division->>{ athletes };
+		my $athletes = $division->{ athletes };
 		my $i = $division->{ placement }{ ro2 }[ 0 ];
 		my $winner = $athletes->[ $i ];
 		$lookup->{ $letter } = { name => $winner->{ name }, info => $winner->{ info }};

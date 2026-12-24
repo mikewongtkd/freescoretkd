@@ -1,4 +1,5 @@
 package FreeScore::Forms::WorldClass::Division;
+use lib qw( /usr/local/freescore/lib );
 use FreeScore;
 use FreeScore::Forms::Division;
 use FreeScore::Forms::WorldClass::Method;
