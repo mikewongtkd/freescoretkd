@@ -56,6 +56,7 @@ sub init {
 	$self->{ ring }        = {
 		division_delete    => \&handle_ring_division_delete,
 		division_merge     => \&handle_ring_division_merge,
+		group_merge        => \&handle_ring_division_merge,
 		division_next      => \&handle_ring_division_next,
 		division_prev      => \&handle_ring_division_prev,
 		division_split     => \&handle_ring_division_split,
@@ -489,6 +490,7 @@ sub handle_division_judge_query {
 	my $request    = shift;
 	my $progress   = shift;
 	my $group      = shift;
+	my $client     = $self->{ _client };
 	my $division   = $progress->current();
 	my $n          = $division->{ judges };
 	my $judges     = [];
@@ -649,7 +651,7 @@ sub handle_division_score {
 	my $version  = new FreeScore::RCS();
 	my $i        = $division->{ current };
 	my $athlete  = $division->{ athletes }[ $i ];
-  my $judge = exists $request->{ judge } ? $request->{ judge } : $request->{ score }{ judge };
+	my $judge = exists $request->{ judge } ? $request->{ judge } : $request->{ score }{ judge };
 	my $jname    = $judge == 0 ? 'Referee' : 'Judge ' . $judge;
 	my $message  = '';
 
@@ -664,7 +666,7 @@ sub handle_division_score {
 
 	print STDERR $message if $DEBUG;
 
-  my $judge = exists $request->{ judge } ? $request->{ judge } : $request->{ score }{ judge };
+	$judge = exists $request->{ judge } ? $request->{ judge } : $request->{ score }{ judge };
 
 	try {
 		my $score = clone( $request->{ score } );
@@ -768,14 +770,37 @@ sub handle_ring_division_merge {
 	my $group    = shift;
 	my $client   = $self->{ _client };
 
-	print STDERR "Merging flights for division $request->{ name }.\n" if $DEBUG;
+	print STDERR "Merging $request->{ name }.\n" if $DEBUG;
 
+	my ($merged, $rings);
 	try {
-		$progress->merge_division( $request->{ name });
-		$progress->write();
-		$self->broadcast_updated_ring( $request, $progress, $group );
+		if( $request->{ action } =~ /\Agroup(?:\s+|_)merge\z/ ) {
+			($merged, $rings) = $progress->merge_groups( $request->{ name } );
+		} else {
+			($merged, $rings) = $progress->merge_flights( $request->{ name }, $request->{ destination } );
+		}
+		$request->{ destination } = $merged->{ ring };
+		$request->{ merged } = $merged->{ name };
+
+		# Send each affected ring its own snapshot, including staging as on ring reads.
+		my $tournament = $self->{ _tournament };
+		my %groups = ( $client->ring() => $group );
+		for my $member ($client->registry->clients()) {
+			next unless $member->tournament() eq $tournament;
+			my $ring = $member->ring();
+			$groups{$ring} = $member->group() if $rings->{$ring} || $rings->{ staging };
+		}
+		my $staging = FreeScore::Forms::WorldClass->new( $tournament, 'staging' );
+		for my $ring (keys %groups) {
+			my $snapshot = $ring eq 'staging' ? $staging : FreeScore::Forms::WorldClass->new( $tournament, $ring );
+			if( $ring ne 'staging' ) {
+				push @{ $snapshot->{ divisions } }, @{ $staging->{ divisions } };
+			}
+			$self->broadcast_updated_ring( { %$request, ring => $ring }, $snapshot, $groups{$ring} );
+		}
 	} catch {
-		$client->send( { json => { error => "$_" }});
+		my $error = $merged ? "Merged $merged->{ name }, but the ring refresh failed: $_" : "$_";
+		$client->send( { json => { error => $error, request => $request }});
 	}
 }
 
@@ -957,7 +982,7 @@ sub autopilot {
 	my $division = $progress->current();
 	my $cycle    = $division->{ autodisplay } || 2;
 
-	request->{ type } = 'autopilot';
+	$request->{ type } = 'autopilot';
 
 	# ===== ENGAGE AUTOPILOT
 	try {

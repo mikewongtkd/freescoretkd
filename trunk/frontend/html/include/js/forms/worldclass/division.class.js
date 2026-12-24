@@ -361,7 +361,8 @@ function Division( division ) {
 		},
 		flight : () => {
 			return 'flight' in division && defined( division.flight );
-		}
+		},
+		group : () => /[a-z]$/i.test( division.name ) && /\bgroup\b/i.test( division.description )
 	};
 
 	// ============================================================
@@ -374,7 +375,7 @@ function Division( division ) {
 			complete : function( round ) {
 				round = defined( round ) ? round : division.round;
 
-				let athletes = _current.athletes();
+				let athletes = _current.athletes( round );
 				let complete = true;
 				for( let i = 0; i < athletes.length; i++ ) {
 					let athlete = athletes[ i ];

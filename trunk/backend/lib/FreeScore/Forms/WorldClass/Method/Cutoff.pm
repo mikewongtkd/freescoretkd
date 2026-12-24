@@ -35,8 +35,8 @@ sub advance_athletes {
 	if( ! defined $next ) { return; }
 
 	# Flights have only one round (prelim); if it is completed, then mark the flight as complete (unless it is already merged)
-	if( $div->is_flight() && $div->round_complete( 'prelim' ) && $div->{ flight }{ state } ne 'merged' ) {
-		$div->{ flight }{ state } = 'complete';
+	if( $div->is_flight() && $div->round_complete( 'prelim' ) ) {
+		$div->{ flight }{ state } = 'complete' unless $div->{ flight }{ state } eq 'merged';
 		return;
 	}
 

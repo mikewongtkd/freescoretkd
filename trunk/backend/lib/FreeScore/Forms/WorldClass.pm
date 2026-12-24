@@ -5,10 +5,14 @@ use FreeScore::Forms;
 use FreeScore::Forms::WorldClass::Division;
 use Clone qw( clone );
 use base qw( FreeScore::Forms );
-use List::Util qw( all first min max shuffle );
+use List::Util qw( all any first min max shuffle );
 use List::MoreUtils qw( first_index part );
 use POSIX qw( ceil );
 use File::Slurp qw( read_file );
+use File::Basename qw( dirname );
+use File::Temp qw( tempdir );
+use File::Path qw( remove_tree );
+use Fcntl qw( LOCK_EX );
 use JSON::XS;
 use Data::Dumper;
 
@@ -36,6 +40,7 @@ sub init {
 			$division->{ ring } = $ring eq 'staging' ? $ring : int( $ring );
 			push @{ $self->{ divisions }}, $division;
 		}
+		$self->_select_active_division();
 		$self->read_draws();
 
 	} else { 
@@ -125,110 +130,194 @@ sub get_only {
 }
 
 # ============================================================
-sub make_top_player_stage {
+sub merge_flights {
 # ============================================================
-# @param $divid - The division ID to make the top player stage
-# @brief This method will create a new division for the top player stage, which
-# contains only the top players from the group stages.
-# ------------------------------------------------------------
-	my $self  = shift;
-	my $divid = shift;
-	my $group = [ grep { $_->{ name } =~ /^$divid/i } @{ $self->{ divisions }}];
-	my $stage = [];
-	return unless $#$group >= 0;
+	my ($self, $divid, $destination) = @_;
+	$destination //= $self->{ name };
+	die "Invalid semifinal destination\n" unless $destination eq 'staging' || $destination =~ /\A[0-9]+\z/;
+	$destination = int( $destination ) if $destination ne 'staging';
+	my $root = dirname( $self->{ path } );
+	my $target = $destination eq 'staging' ? 'staging' : sprintf( 'ring%02d', $destination );
+	die "Destination $target does not exist\n" unless -d "$root/$target";
 
-	($stage, $group) = part { $_->is_group() ? 1: 0 } @$group;
-	my $wanted = [ map { $_->{ name } =~ /winner of group ([a-z])/i; lc $1; } @{$stage->{ athletes }}];
-	my $have   = [ map { $_->{ name } =~ /([a-z])$/i; lc $1; } @$group];
+	my ($base) = $divid =~ /\A([\w.]+)[a-z]\z/i;
+	die "Invalid flight name $divid\n" unless defined $base;
 
-	my $lookup  = { map { $_ => 1 } @$wanted };
-	my $missing = [ grep { !exists $lookup->{ $_ }} @$have ];
-
-	sub list {
-		@_ = map { uc } @_;
-		return $_[ 0 ] if @_ == 1;
-		return "$_[ 0 ] and $_[ 1 ]" if @_ == 2;
-		return "$_[ 0 ], " . join( ", ", @{ $_[ 1 .. $#_ ] }) . ", and $_[ -1 ]" if @_ > 2;
+	my ($lock, @locations) = _lock_merge( $root, $base );
+	my $load = sub {
+		my ($id) = @_;
+		my @found = grep { -f "$root/$_/div.$id.txt" } @locations;
+		die "Flight $id not found\n" unless @found;
+		die "Flight $id occurs in multiple locations: @found\n" if @found > 1;
+		my $location = $found[0];
+		my $flight = FreeScore::Forms::WorldClass::Division->new( "$root/$location", $id );
+		$flight->{ ring } = $location eq 'staging' ? 'staging' : int( substr( $location, 4 ));
+		return $flight;
+	};
+	my $selected = $load->( $divid );
+	die "$divid is not a flight\n" unless $selected->is_flight();
+	my @group = @{ $selected->{ flight }{ group } };
+	my %expected;
+	for my $id (@group) {
+		die "Invalid or duplicate flight $id in $base\n" unless $id =~ /\A\Q$base\E[a-z]\z/i && !$expected{$id}++;
 	}
+	die "Invalid flight group for $divid\n" unless @group >= 2 && $expected{$divid};
 
-	die "Missing groups " . list( @$missing ) . " for " . uc( $divid ) . "\n" unless @$missing == 0;
-
-	# Find the winners of each group
-	foreach my $division (@$group) {
-		die "Group $division->{ name } is not complete" unless $division->round_complete( 'ro2' );
-		my ($letter) = map { lc } $division->{ name } =~ /([a-z])$/i;
-		my $athletes = $division->{ athletes };
-		my $i = $division->{ placement }{ ro2 }[ 0 ];
-		my $winner = $athletes->[ $i ];
-		$lookup->{ $letter } = { name => $winner->{ name }, info => $winner->{ info }};
+	my (@flights, @advance);
+	my %rings = ( $destination => 1 );
+	for my $location (@locations) {
+		die "Division $base already exists in $location\n" if -e "$root/$location/div.$base.txt";
 	}
-
-	# Advance the group stage winners to the top player stage
-	foreach my $i ( 0 .. $#{$stage->{ athletes }}) {
-		my $athlete = $stage->{ athletes }[ $i ];
-		my $letter  = $wanted->[ $i ];
-		$athlete->{ name } = $lookup->{ $letter }{ name };
-		$athlete->{ info } = $lookup->{ $letter }{ info };
-	}
-
-	$stage->write();
-}
-
-# ============================================================
-sub merge_division {
-# ============================================================
-	my $self     = shift;
-	my $divid    = shift;
-	my $i        = first_index { $_->{ name } eq $divid } @{ $self->{ divisions }};
-
-	return unless $i >= 0;
-	my $division = $self->{ divisions }[ $i ]; return unless $division->is_flight();
-	my @group    = @{$division->{ flight }{ group }};
-	my @flights  = ();
-	my @advance  = ();
-
-	# Flight check: make sure all flights are in the same ring or in staging
-	foreach my $id (@group) {
-		my $i = first_index { $_->{ name } eq $id } @{ $self->{ divisions }};
-		die "Flight $id not found" unless $i >= 0;
-
-		my $flight = $self->{ divisions }[ $i ];
-		die "Flight $id is still in progress" if $flight->{ flight }{ state } ne 'complete';
-
+	for my $id (@group) {
+		my $flight = $id eq $divid ? $selected : $load->( $id );
+		my $meta = $flight->{ flight };
+		die "Flight $id has inconsistent group information\n" unless $meta
+			&& $meta->{ id } eq substr( $id, -1 )
+			&& join( ',', sort @{ $meta->{ group } } ) eq join( ',', sort @group );
+		die "Flight $id is not complete\n" unless $meta->{ state } eq 'complete';
+		$rings{ $flight->{ ring } } = 1;
 		push @flights, $flight;
 	}
 
-	# Only the top half of each flight advance
-	foreach my $flight (@flights) {
-		my @athletes = ();
-		my $advance = undef;
-		if( $division->{ method } eq 'aau-single-cutoff' ) {
-			my $top4 = [ @{$flight->{ placement }{ prelim }}[ 0 .. 3 ] ];
-			@athletes = map { clone( $flight->{ athletes }[ $_ ]) } @$top4;
-
-		} else {
-			my $n        = ceil( @{ $flight->{ athletes }}/2 ) - 1;
-			my $top_half = [ @{$flight->{ placement }{ prelim }}[ 0 .. $n ] ];
-			@athletes = map { clone( $flight->{ athletes }[ $_ ]) } @$top_half;
+	my %advancing;
+	for my $flight (@flights) {
+		my $count = ($selected->{ method } // '') eq 'aau-single-cutoff' ? 4 : ceil( @{ $flight->{ athletes } } / 2 );
+		my $placement = $flight->{ placement }{ prelim } || [];
+		die "Flight $flight->{ name } has insufficient placements\n" if @$placement < $count;
+		for my $index (@$placement[0 .. $count - 1]) {
+			die "Invalid placement in flight $flight->{ name }\n" unless defined $index && $index =~ /^\d+$/;
+			my $athlete = $flight->{ athletes }[$index] or die "Invalid placement in flight $flight->{ name }\n";
+			die "Duplicate advancing athlete $athlete->{ name }\n" if $advancing{ $athlete->{ name } }++;
+			my $copy = clone( $athlete );
+			delete $copy->{ scores }{ prelim };
+			push @advance, $copy;
 		}
-		push @advance, @athletes;
 		$flight->{ flight }{ state } = 'merged';
-		$flight->write();
 	}
-	foreach my $athlete (@advance) { delete $athlete->{ scores }{ prelim }; }
 
-	my $merged = $division->clone();
-	$merged->{ name }    =~ s/$merged->{ flight }{ id }$//;
-	$merged->{ file }    =~ s/$merged->{ flight }{ id }\.txt$/.txt/;
-	$merged->{ round }   = 'semfin';
+	my $merged = $selected->clone();
+	$merged->{ name } = $base;
+	$merged->{ path } = "$root/$target";
+	$merged->{ file } = "$merged->{ path }/div.$base.txt";
+	$merged->{ ring } = $destination;
+	$merged->{ round } = 'semfin';
 	$merged->{ current } = 0;
-	$merged->{ order }   = { semfin => [ 0 .. $#advance ]};
-	foreach my $key (qw( order placement pending forms )) {
-		delete $merged->{ $key }{ prelim } if exists $merged->{ $key }{ prelim };
+	$merged->{ form } = 0;
+	$merged->{ state } = 'score';
+	$merged->{ order } = { semfin => [0 .. $#advance] };
+	delete $merged->{ $_ } foreach qw( flight placement pending );
+	delete $merged->{ forms }{ prelim };
+	$merged->{ athletes } = [ shuffle @advance ];
+	$merged->{ athletes }[$_]{ id } = $_ for 0 .. $#advance;
+	$merged->normalize();
+	_publish_merge( $root, $merged, 0, @flights );
+
+	my %updated = map { $_->{ name } => $_ } @flights;
+	for my $item (@{ $self->{ divisions } }) {
+		$item = $updated{ $item->{ name } } if exists $updated{ $item->{ name } };
 	}
-	$merged->{ athletes } = [ shuffle @advance ]; # Merge athletes in random order
-	delete $merged->{ flight }; # The merged division is no longer a flight;
-	$merged->write();
+	push @{ $self->{ divisions } }, $merged if $destination eq $self->{ name } || $destination eq 'staging';
+	$self->_select_active_division();
+	return wantarray ? ($merged, \%rings) : $merged;
+}
+
+# ============================================================
+sub _lock_merge {
+# ============================================================
+	my ($root, $base) = @_;
+	# All callers for the same division lock the same file, regardless of ring.
+	open my $lock, '>>', "$root/.merge-$base.lock" or die "Cannot open merge lock: $!\n";
+	flock( $lock, LOCK_EX ) or die "Cannot lock $base: $!\n";
+
+	opendir my $dir, $root or die "Cannot read $root: $!\n";
+	my @locations = grep { /\A(?:staging|ring[0-9]+)\z/ && -d "$root/$_" } readdir $dir;
+	closedir $dir;
+	return ($lock, @locations);
+}
+
+# ============================================================
+sub merge_groups {
+# ============================================================
+	my ($self, $base) = @_;
+	die "Invalid division name\n" unless defined $base && $base =~ /\A[\w.]+\z/;
+	my $root = dirname( $self->{ path } );
+	my ($lock, @locations) = _lock_merge( $root, $base );
+	my (%groups, $stage);
+	for my $location (@locations) {
+		my $path = "$root/$location";
+		opendir my $dir, $path or die "Cannot read $path: $!\n";
+		my @ids = map { /\Adiv\.(\Q$base\E[a-z]?)\.txt\z/i ? $1 : () } readdir $dir;
+		closedir $dir;
+		for my $id (@ids) {
+			my $division = FreeScore::Forms::WorldClass::Division->new( $path, $id );
+			$division->{ ring } = $location eq 'staging' ? 'staging' : int( substr( $location, 4 ));
+			if( lc($id) eq lc($base) ) {
+				die "Duplicate top player division $base\n" if $stage;
+				$stage = $division;
+			} elsif( $division->is_group() && !$division->is_flight() ) {
+				my $letter = uc substr( $id, -1 );
+				die "Duplicate group $id\n" if $groups{$letter};
+				$groups{$letter} = $division;
+			}
+		}
+	}
+
+	my @letters = sort keys %groups;
+	die "At least two groups are required for $base\n" unless @letters >= 2;
+	my (%winners, %names);
+	for my $i (0 .. $#letters) {
+		my $letter = $letters[$i];
+		die "Missing Group " . chr( ord('A') + $i ) . " for $base\n" unless $letter eq chr( ord('A') + $i );
+		my $group = $groups{$letter};
+		die "Group $group->{ name } is not complete\n" unless $group->round_complete( 'ro2' );
+		my $matches = $group->method( 'ro2' )->matches();
+		die "Group $group->{ name } has no final match\n" unless $matches;
+		my $winner = $matches->first()->winner();
+		die "Group $group->{ name } has no winner\n" unless defined $winner && $group->{ athletes }[$winner];
+		my $athlete = $group->{ athletes }[$winner];
+		die "Duplicate winner $athlete->{ name } in $base\n" if $names{ $athlete->{ name } }++;
+		$winners{$letter} = { name => $athlete->{ name }, info => clone( $athlete->{ info } || {} ) };
+	}
+
+	my $existing = defined $stage;
+	if( $existing ) {
+		my %slots;
+		for my $athlete (@{ $stage->{ athletes } }) {
+			my ($letter) = $athlete->{ name } =~ /\AWinner of Group ([a-z])\z/i;
+			die "Division $base already has contestants or an invalid placeholder\n" unless defined $letter;
+			$letter = uc $letter;
+			die "Unexpected or duplicate placeholder for Group $letter in $base\n" if !$winners{$letter} || $slots{$letter}++;
+			die "Division $base already has scores\n" if any { defined $_ && $_->started() } values %{ $athlete->{ scores } || {} };
+			@$athlete{qw( name info )} = @{ $winners{$letter} }{qw( name info )};
+		}
+		die "Missing group placeholders in $base\n" unless keys %slots == @letters;
+	} else {
+		my $template = $groups{A};
+		my $size = 2 ** ceil( log( scalar @letters ) / log( 2 ));
+		my $description = $template->{ description };
+		$description =~ s/\s*[-–—,:]?\s*\bgroup\s+[a-z]\s*\z//i;
+		my %forms;
+		for( my $n = $size; $n >= 2; $n /= 2 ) {
+			my $code = "ro$n";
+			my $forms = $template->{ forms }{$code} || [ $template->{ forms }{ ro2 }[0] ];
+			$forms{$code} = clone( $forms );
+		}
+		$stage = FreeScore::Forms::WorldClass::Division->from_json({
+			name => $base, description => $description, method => $template->{ method },
+			judges => $template->{ judges }, forms => \%forms, round => "ro$size",
+			state => 'score', current => 0, form => 0, ring => $self->{ name },
+			path => $self->{ path }, file => "$self->{ path }/div.$base.txt",
+			athletes => [ map { $winners{$_} } @letters ],
+			order => { "ro$size" => [0 .. $#letters] }
+		});
+		$stage->{ athletes }[$_]{ id } = $_ for 0 .. $#letters;
+		$stage->normalize();
+	}
+	_publish_merge( $root, $stage, $existing );
+	my $index = first_index { $_->{ name } eq $stage->{ name } } @{ $self->{ divisions } };
+	if( $index >= 0 ) { $self->{ divisions }[$index] = $stage; }
+	elsif( $stage->{ ring } eq $self->{ name } ) { push @{ $self->{ divisions } }, $stage; }
+	return wantarray ? ($stage, { $stage->{ ring } => 1 }) : $stage;
 }
 
 # ============================================================
@@ -399,6 +488,61 @@ sub write_draws {
 	open FILE, ">$file" or die "Database Error: Can't write draws to '$file' $!";
 	print FILE $json->canonical->pretty->encode( $draws );
 	close FILE;
+}
+
+# ============================================================
+sub _publish_merge {
+# ============================================================
+# Prepare every file before replacing any flight. Keep the original inodes
+# until the new semifinal has been published without overwriting a file.
+# ------------------------------------------------------------
+	my ($root, $merged, $replace, @flights) = @_;
+	my $work = tempdir( '.merge-XXXXXXXX', DIR => $root, CLEANUP => 0 );
+	my @replaced;
+	my $ok = eval {
+		for my $division (@flights, $merged) {
+			local $division->{ file } = "$work/$division->{ name }.new";
+			$division->write();
+		}
+		for my $flight (@flights) {
+			my $name = $flight->{ name };
+			link( $flight->{ file }, "$work/$name.old" ) or die "Cannot back up $name: $!\n";
+			rename( "$work/$name.new", $flight->{ file } ) or die "Cannot update $name: $!\n";
+			push @replaced, $flight;
+		}
+		my $new = "$work/$merged->{ name }.new";
+		if( $replace ) {
+			rename( $new, $merged->{ file } ) or die "Cannot update top player stage: $!\n";
+		} else {
+			my $label = @flights ? "semifinal" : "top player division";
+			link( $new, $merged->{ file } ) or die "Cannot publish $label: $!\n";
+		}
+		1;
+	};
+	my $error = $@;
+	if( !$ok ) {
+		my @failed;
+		for my $flight (reverse @replaced) {
+			rename( "$work/$flight->{ name }.old", $flight->{ file } ) or push @failed, $flight->{ name };
+		}
+		die "$error Restoring @failed failed. Backups are in $work\n" if @failed;
+	}
+	remove_tree( $work );
+	die $error unless $ok;
+}
+
+# ============================================================
+sub _select_active_division {
+# ============================================================
+	my $self = shift;
+	my $current = $self->current();
+	return unless $current && $current->is_flight() && $current->{ flight }{ state } eq 'merged';
+	my $base = $current->{ name };
+	my $suffix = $current->{ flight }{ id };
+	$base =~ s/\Q$suffix\E\z//;
+	my @available = grep { !$_->is_flight() || $_->{ flight }{ state } ne 'merged' } @{ $self->{ divisions } };
+	my $next = (first { $_->{ name } eq $base } @available) || $available[0];
+	$self->{ current } = $next ? $next->{ name } : undef;
 }
 
 1;

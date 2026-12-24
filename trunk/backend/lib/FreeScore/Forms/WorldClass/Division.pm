@@ -974,7 +974,7 @@ sub write {
 			print FILE $athlete->{ scores }{ $round }->string( $round, $forms, $judges );
 		}
 	}
-	close FILE;
+	close FILE or die "Database Write Error: Can't close '$self->{ file }': $!\n";
 	chmod 0666, $self->{ file };
 
 	return 1;

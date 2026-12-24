@@ -72,6 +72,7 @@
 								<a class="btn btn-default disabled" id="ring<?= $num ?>-div-edit" target="_blank"><span class="glyphicon glyphicon-pencil"></span> Edit</a>
 								<a class="btn btn-default disabled" id="ring<?= $num ?>-div-split" style="display:none;"><span class="glyphicon glyphicon-resize-full"></span> Split into Flights</a>
 								<a class="btn btn-default disabled" id="ring<?= $num ?>-div-merge" style="display: none;" ><span class="glyphicon glyphicon-resize-small"></span> Merge Flights</a>
+								<a class="btn btn-default disabled" id="ring<?= $num ?>-div-merge-groups" style="display: none;" ><span class="glyphicon glyphicon-resize-small"></span> Merge Groups</a>
 								<a class="btn btn-default disabled" id="ring<?= $num ?>-div-restage"><span class="glyphicon glyphicon-arrow-left"></span> Restage</a>
 							</div>
 							<div class="btn-group-vertical btn-block">
@@ -100,6 +101,7 @@
 								<a class="btn btn-default disabled" id="staging-div-edit" target="_blank"><span class="glyphicon glyphicon-pencil"></span> Edit</a>
 								<a class="btn btn-default disabled" id="staging-div-split" style="display:none;"><span class="glyphicon glyphicon-resize-full"></span> Split into Flights</a>
 								<a class="btn btn-default disabled" id="staging-div-merge" style="display: none;" ><span class="glyphicon glyphicon-resize-small"></span> Merge Flights</a>
+								<a class="btn btn-default disabled" id="staging-div-merge-groups" style="display: none;" ><span class="glyphicon glyphicon-resize-small"></span> Merge Groups</a>
 								<a class="btn btn-default disabled" id="staging-div-send" target="_blank"><span class="glyphicon glyphicon-arrow-right"></span> Send to Ring</a>
 								<a class="btn btn-default disabled" id="staging-div-delete"><span class="glyphicon glyphicon-remove"></span> Delete</a>
 							</div>
@@ -123,6 +125,7 @@
 			var html       = FreeScore.html;
 			var network    = { reconnect: 0 }
 			var ws         = undefined;
+			let pendingMerge = null;
 
 			var sound = {
 				ok    : new Howl({ urls: [ "../../sounds/upload.mp3",   "../../sounds/upload.ogg" ]}),
@@ -148,6 +151,7 @@
 				if( target != 'staging' ) { target = parseInt( target ); }
 
 				if( defined( ws )) { ws.close(); }
+				pendingMerge = null;
 
 				let url = '<?= $config->websocket( 'worldclass' ) ?>';
 				if( target != 'staging' ) { url = url.replace( 'staging', target ); }
@@ -167,6 +171,10 @@
 					let update = JSON.parse( response.data );
 
 					if( update.error ) {
+						if( pendingMerge && ['division merge', 'group merge'].includes( update.request?.action ) ) {
+							pendingMerge.enable();
+							pendingMerge = null;
+						}
 						alertify.error( update.error );
 						return;
 					}
@@ -182,10 +190,11 @@
 							if       ( update.request.action == 'division split' ) {
 								ws.send( request.json );
 
-							} else if( update.request.action == 'division merge' ) {
+							} else if( ['division merge', 'group merge'].includes( update.request.action ) ) {
 								sound.ok.play();
-								alertify.success( 'Division ' + update.request.name.toUpperCase() + ' has been merged!' );
-								ws.send( request.json );
+								pendingMerge = null;
+								const target = update.request.destination === 'staging' ? 'staging' : 'Ring ' + update.request.destination;
+								alertify.success( 'Division ' + update.request.merged.toUpperCase() + ' merged into ' + target + '.' );
 							}
 						}
 						refresh.rings( update );
@@ -300,15 +309,23 @@
 					}
 
 					// ===== DISABLE DIVISION-SPECIFIC ACTION BUTTONS UNTIL A DIVISION IS SELECTED
-					var action     = { button: { edit: $( '#' + ring.name + '-div-edit' ), split: $( '#' + ring.name + '-div-split' ), merge: $( '#' + ring.name + '-div-merge' ), restage: $( '#' + ring.name + '-div-restage' ), send: $( '#staging-div-send' ), delete: $( '#' + ring.name + '-div-delete' ) }};
+					var action     = { button: { edit: $( '#' + ring.name + '-div-edit' ), split: $( '#' + ring.name + '-div-split' ), merge: $( '#' + ring.name + '-div-merge' ), mergeGroups: $( '#' + ring.name + '-div-merge-groups' ), restage: $( '#' + ring.name + '-div-restage' ), send: $( '#staging-div-send' ), delete: $( '#' + ring.name + '-div-delete' ) }};
 					action.edit    = { disable: () => { action.button.edit.removeClass( 'btn-info' ).addClass( 'disabled' ); action.button.edit.attr({ 'href': '#' }); }, enable: ( ring, divid ) => { action.button.edit.addClass( 'btn-info' ).removeClass( 'disabled' ); if( ! defined( ring )) { ring = 'staging'; } action.button.edit.attr({ 'href': `division/editor.php?ring=${ring}&divid=${divid}` }); }};
-					action.merge   = { disable: () => { action.button.merge.removeClass( 'btn-primary' ).addClass( 'disabled' ).hide(); }, enable: () => { action.button.merge.addClass( 'btn-primary' ).removeClass( 'disabled' ).show(); }};
+					const mergeButton = button => ({
+						disable: () => button.removeClass( 'btn-primary' ).addClass( 'disabled' ).hide(),
+						enable: () => button.addClass( 'btn-primary' ).removeClass( 'disabled' ).show()
+					});
+					action.merge = mergeButton( action.button.merge );
+					action.mergeGroups = mergeButton( action.button.mergeGroups );
 					action.split   = { disable: () => { action.button.split.removeClass( 'btn-primary' ).addClass( 'disabled' ).hide(); }, enable: () => { action.button.split.addClass( 'btn-primary' ).removeClass( 'disabled' ).show(); }};
 					action.restage = { disable: () => { action.button.restage.removeClass( 'btn-warning' ).addClass( 'disabled' ); action.button.restage.off( 'click' ); } };
 					action.send    = { disable: () => { action.button.send.removeClass( 'btn-warning' ).addClass( 'disabled' ); action.button.send.off( 'click' ); } };
 					action.delete  = { disable: () => { action.button.delete.removeClass( 'btn-danger' ).addClass( 'disabled' ); action.button.delete.off( 'click' ); } };
 
 					action.edit.disable();
+					action.merge.disable();
+					action.mergeGroups.disable();
+					action.split.disable();
 					action.restage.disable();
 					action.send.disable();
 					action.delete.disable();
@@ -351,6 +368,7 @@
 								button.find( 'p.athletes' ).addClass( 'hidden' );
 								action.edit.disable();
 								action.merge.disable();
+								action.mergeGroups.disable();
 								action.split.disable();
 								action.restage.disable();
 								action.send.disable();
@@ -365,15 +383,27 @@
 								// Edit button
 								action.edit.enable( ring.num, divid );
 
-								// Merge button
-								if( division.is.flight() && division.flight().state == 'complete' ) { action.merge.enable(); } else { action.merge.disable(); }
-								action.button.merge.off( 'click' ).click(() => {
-									var request;
-									request      = { data : { type : 'ring', action : 'division merge', name: divid }};
-									request.json = JSON.stringify( request.data );
-									ws.send( request.json );
-									action.merge.disable();
-								});
+								action.merge.disable();
+								action.mergeGroups.disable();
+								const offerMerge = ( control, button, command, name, label, message ) => {
+									control.enable();
+									button.off( 'click' ).click( () => {
+										alertify.confirm( `Merge ${label} for ${name.toUpperCase()}`, message, () => {
+											if( pendingMerge ) { return; }
+											pendingMerge = control;
+											control.disable();
+											ws.send( JSON.stringify({ type: 'ring', action: command, name }));
+										}, () => {} );
+									});
+								};
+								const target = ring.num == null ? 'staging' : 'Ring ' + ring.num;
+								if( division.is.flight() && division.flight().state === 'complete' ) {
+									offerMerge( action.merge, action.button.merge, 'division merge', divid, 'flights',
+										`Save the semifinal division in ${target}?` );
+								} else if( !division.is.flight() && division.is.group() && division.data().order?.ro2?.length && division.round.is.complete( 'ro2' )) {
+									offerMerge( action.mergeGroups, action.button.mergeGroups, 'group merge', divid.slice( 0, -1 ), 'groups',
+										`Fill the existing top player division, or create it in ${target}?` );
+								}
 
 								// Split button
 								// Enable if the division is in the preliminary round, there are more than 20 athletes, and the division is not already a flight

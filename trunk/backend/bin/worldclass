@@ -48,7 +48,10 @@ websocket '/worldclass/:tournament/:ring/:role' => sub {
 		# ===== REJECT UNAUTHORIZED USERS
 		my $security   = $config->security();
 		if( $security->enabled() ) {
-			unless( $security->authenticated( $client ) && $security->authorized( $ring )) {
+			my $destination = $request->{ type } eq 'ring' && $request->{ action } =~ /\Adivision(?:\s+|_)merge\z/
+				? $request->{ destination } : undef;
+			unless( $security->authenticated( $client ) && $security->authorized( $ring )
+				&& (!defined $destination || $security->authorized( $destination ))) {
 				$client->send( { json => { error => $security->unauthorized(), request => $request }});
 				return;
 			}
