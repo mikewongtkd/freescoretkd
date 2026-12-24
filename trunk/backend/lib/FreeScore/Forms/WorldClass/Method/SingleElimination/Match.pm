@@ -3,7 +3,8 @@ use List::Util qw( all any none );
 use List::MoreUtils qw( first_index );
 use FreeScore::Forms::WorldClass::Division::Round;
 use base qw( Clone );
-use Data::Structure::Util qw( unbless );
+use Clone qw( clone );
+use Scalar::Util qw( weaken );
 use Data::Dumper;
 
 our $DEBUG = [];
@@ -31,6 +32,7 @@ sub init {
 	$self->{ hong  }   = defined $athletes->[ 1 ] ? int( $athletes->[ 1 ]) : $athletes->[ 1 ];
 	$self->{ number }  = int( $number );
 	$self->{ matches } = $matches;
+	weaken( $self->{ matches } );
 
 	my $div      = $self->method->division();
 	my $rcode    = $self->method->rcode();
@@ -92,10 +94,9 @@ sub contested {
 sub data {
 # ============================================================
 	my $self = shift;
-	my $copy = $self->clone();
-	my $data = unbless( $copy );
-	delete $data->{ matches };
-	return $data;
+	my %data = %$self;
+	delete $data{ matches };
+	return clone( \%data );
 }
 
 # ============================================================

@@ -3,7 +3,6 @@ use FreeScore::Forms::WorldClass::Method::SingleElimination::Match;
 use List::Util qw( all any );
 use List::MoreUtils qw( first_index );
 use base qw( Clone );
-use Data::Structure::Util qw( unbless );
 use Data::Dumper;
 
 # ============================================================
@@ -52,12 +51,8 @@ sub current {
 # ============================================================
 sub data {
 # ============================================================
-	my $self    = shift;
-	my $clone   = unbless( $self->clone());
-	my $matches = $clone->{ matches };
-	delete $_->{ matches } foreach (@$matches); # Break self-referential circles
-
-	return $matches;
+	my $self = shift;
+	return [ map { $_->data() } $self->list() ];
 }
 
 # ============================================================

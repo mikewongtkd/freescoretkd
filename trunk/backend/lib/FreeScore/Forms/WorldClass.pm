@@ -4,8 +4,8 @@ use FreeScore::Forms;
 use FreeScore::Forms::WorldClass::Division;
 use Clone qw( clone );
 use base qw( FreeScore::Forms );
-use List::Util qw( first min max shuffle );
-use List::MoreUtils qw( first_index );
+use List::Util qw( all first min max shuffle );
+use List::MoreUtils qw( first_index part );
 use Math::Utils qw( ceil );
 use File::Slurp qw( read_file );
 use JSON::XS;
@@ -121,6 +121,55 @@ sub get_only {
 	my $division = $self->{ divisions }[ $i ];
 	$self->{ divisions } = [ $division ];
 	return $division->get_only( $judge );
+}
+
+# ============================================================
+sub make_top_player_stage {
+# ============================================================
+# @param $divid - The division ID to make the top player stage
+# @brief This method will create a new division for the top player stage, which
+# contains only the top players from the group stages.
+# ------------------------------------------------------------
+	my $self  = shift;
+	my $divid = shift;
+	my $group = [ grep { $_->{ name } =~ /^$divid/i } @{ $self->{ divisions }}];
+	return unless $#$group >= 0;
+
+	my ($stage, $group) = part { $_->is_group() ? 1: 0 } @$group;
+	my $wanted = [ map { $_->{ name } =~ /winner of group ([a-z])/i; lc $1; } @{$stage->{ athletes }}];
+	my $have   = [ map { $_->{ name } =~ /([a-z])$/i; lc $1; } @$group];
+
+	my $lookup  = { map { $_ => 1 } @$wanted };
+	my $missing = [ grep { !exists $lookup->{ $_ }} @$have ];
+
+	sub list {
+		@_ = map { uc } @_;
+		return $_[ 0 ] if @_ == 1;
+		return "$_[ 0 ] and $_[ 1 ]" if @_ == 2;
+		return "$_[ 0 ], " . join( ", ", @{ $_[ 1 .. $#_ ] }) . ", and $_[ -1 ]" if @_ > 2;
+	}
+
+	die "Missing groups " . list( @$missing ) . " for " . uc( $divid ) . "\n" unless @$missing == 0;
+
+	# Find the winners of each group
+	foreach my $division (@group) {
+		die "Group $division->{ name } is not complete" unless $division->round_complete( 'ro2' );
+		my ($letter) = map { lc } $division->{ name } =~ /([a-z])$/i;
+		my $athletes = $division->>{ athletes };
+		my $i = $division->{ placement }{ ro2 }[ 0 ];
+		my $winner = $athletes->[ $i ];
+		$lookup->{ $letter } = { name => $winner->{ name }, info => $winner->{ info }};
+	}
+
+	# Advance the group stage winners to the top player stage
+	foreach my $i ( 0 .. $#{$stage->{ athletes }}) {
+		my $athlete = $stage->{ athletes }[ $i ];
+		my $letter  = $wanted->[ $i ];
+		$athlete->{ name } = $lookup->{ $letter }{ name };
+		$athlete->{ info } = $lookup->{ $letter }{ info };
+	}
+
+	$stage->write();
 }
 
 # ============================================================

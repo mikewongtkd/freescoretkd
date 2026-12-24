@@ -178,7 +178,8 @@ sub autopilot_steps {
 				# ===== FORM/MATCH/ROUND NAVIGATION
 				if    ( $go->{ next }{ round }) { 
 					$div->next_round(); # Advance the round
-					my $first = $div->method->matches->first->first_athlete(); # Get new method object for matches in the new round and get the first athlete of the first match
+					my $next_matches = $div->method->matches();
+					my $first = $next_matches->first->first_athlete();
 					$div->navigate( 'athlete', $first ); # Advance to the first athlete in the first match of the new round
 					$div->first_form(); # Reset to the first form
 

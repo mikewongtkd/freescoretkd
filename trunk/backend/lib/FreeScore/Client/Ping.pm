@@ -2,13 +2,12 @@ package FreeScore::Client::Ping;
 use lib qw( /usr/local/freescore/lib );
 use base qw( Clone );
 use List::Util qw( sum );
-use Data::Structure::Util qw( unbless );
-use Date::Manip;
-use JSON::XS;
-use Mojolicious::Controller;
+use Scalar::Util qw( weaken );
+use Date::Manip::Date ();
 use Mojo::IOLoop;
-use Statistics::Descriptive;
 use Try::Tiny;
+
+use constant PONG_WINDOW => 25;
 
 # ============================================================
 sub new {
@@ -27,8 +26,9 @@ sub init {
 
 	$self->{ sent }        = {};
 	$self->{ client }      = $client;
+	weaken( $self->{ client } );
 	$client->{ timedelta } = 0;
-	$self->{ timestats }   = new Statistics::Descriptive::Full();
+	$self->{ timestats }   = [];
 	$self->{ speed } = { normal => 30, fast => 15, faster => 5, fastest => 1 };
 }
 
@@ -116,16 +116,19 @@ sub pong {
 	my $server_ts = shift;
 	my $client_ts = shift;
 	my $client    = $self->{ client };
+	return unless $client;
 
 	delete $self->{ sent }{ $server_ts } if( exists $self->{ sent }{ $server_ts });
 
 	try {
-		my $date1     = new Date::Manip::Date( $server_ts );
-		my $date2     = new Date::Manip::Date( $client_ts );
+		my $date1     = Date::Manip::Date->new( $server_ts );
+		my $date2     = Date::Manip::Date->new( $client_ts );
 		my $delta     = $date1->calc( $date2 );
 
-		$self->{ timestats }->add_data( _total_seconds( $delta ));
-		$client->{ timedelta } = $self->{ timestats }->mean();
+		my $samples = $self->{ timestats };
+		push @$samples, _total_seconds( $delta );
+		shift @$samples if @$samples > PONG_WINDOW;
+		$client->{ timedelta } = sum( @$samples ) / @$samples;
 	} catch {
 
 		print STDERR "One or more invalid dates ($server_ts, $client_ts) $_";
@@ -151,10 +154,10 @@ sub quit {
 # Stop pinging client and close the websocket connection from the server-side
 # ------------------------------------------------------------
 	my $self   = shift;
-	my $ws     = $self->{ client }{ websocket };
-
 	$self->stop();
 
+	my $client = $self->{ client } or return;
+	my $ws = $client->{ websocket };
 	return unless defined $ws;
 	$ws->finish();
 }
@@ -164,13 +167,15 @@ sub start {
 # ============================================================
 	my $self     = shift;
 	my $interval = shift || $self->{ speed }{ normal };
-	my $client   = $self->{ client };
-	my $ws       = $client->{ websocket };
+	return unless $self->{ client };
+	$self->stop();
 
 	$self->{ interval } = $interval;
 
 	$self->{ id } = Mojo::IOLoop->recurring( $interval => sub ( $ioloop ) {
-		my $now = (new Date::Manip::Date( 'now GMT' ))->printf( '%O' ) . 'Z';
+		my $client = $self->{ client } or return $self->stop();
+		my $ws = $client->{ websocket } or return $self->stop();
+		my $now = Date::Manip::Date->new( 'now GMT' )->printf( '%O' ) . 'Z';
 		$self->{ sent }{ $now } = 1;
 
 		if( $self->count() >= 25 ) {

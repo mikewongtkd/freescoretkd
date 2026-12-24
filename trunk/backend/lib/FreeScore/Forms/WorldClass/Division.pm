@@ -315,10 +315,23 @@ sub initialize {
 sub is_flight {
 # ============================================================
 #** @is_flight ()
-#   @brief Returns true if the division is a flight;
+#   @brief Returns true if the division is a flight
 #*
 	my $self = shift;
 	return exists $self->{ flight } && defined $self->{ flight } && $self->{ flight };
+}
+
+# ============================================================
+sub is_group {
+# ============================================================
+#** @is_group ()
+#   @brief Returns true if the division is a group, denoted by a group letter in
+#   the division name and the word "group" in the description
+#*
+	my $self     = shift;
+	my $letter   = $self->{ name } =~ /[a-z]$/i;
+	my $labelled = $self->{ description } =~ /\bgroup\b/i;
+	return $letter && $labelled;
 }
 
 # ============================================================
@@ -579,7 +592,8 @@ sub record_draw {
 	my $self   = shift;
 	my $form   = shift;
 	my $round  = $self->{ round };
-	my $match  = $self->method->matches->current();
+	my $matches = $self->method->matches();
+	my $match  = $matches->current();
 	my $mnum   = $match->{ number };
 	my $i      = $self->{ form };
 

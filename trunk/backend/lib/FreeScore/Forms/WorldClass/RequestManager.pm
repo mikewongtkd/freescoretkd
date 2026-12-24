@@ -153,7 +153,8 @@ sub handle_division_award_min_score {
 		$version->checkout( $division);
 		my $score = undef;
 		if( $method->code() eq 'sbs' ) {
-			my $match      = $method->matches->current();
+			my $matches = $method->matches();
+			my $match      = $matches->current();
 			my $contestant = $match->{ chung } == $i ? 'chung' : 'hong';
 			my $mnum       = $match->{ number };
 			$score = { match => $mnum, $contestant => { index => $i, major => 0.0, minor => 4.0, power => 0.5, rhythm => 0.5, ki => 0.5 }};
@@ -170,7 +171,8 @@ sub handle_division_award_min_score {
 		$version->commit( $division, $message );
 
 		# ====== INITIATE AUTOPILOT FROM THE SERVER-SIDE
-		my $complete = $method->matches->current->complete(); # Get the latest copy of the match
+		my $matches = $method->matches();
+		my $complete = $matches->current->complete();
 		$request->{ bye } = 1;
 		print STDERR "Checking to see if we should engage autopilot: " . ($complete ? "Yes.\n" : "Not yet.\n") if $DEBUG;
 		my $autopilot = $self->autopilot( $request, $progress, $group ) if $complete;
@@ -327,7 +329,8 @@ sub handle_division_draw {
 	my $division = $progress->current();
 	my $draw     = $request->{ draw };
 	my $round    = uc $division->{ round };
-	my $match    = $division->method->matches->current();
+	my $matches = $division->method->matches();
+	my $match    = $matches->current();
 	my $mnum     = $match->{ number };
 	my $i        = $division->{ form };
 	my $form     = $draw->{ form };
@@ -909,8 +912,8 @@ sub handle_tournament_read {
 	my $copy       = clone( $request );
 	my $tournament = $request->{ tournament };
 	my $all        = new FreeScore::Forms::WorldClass( $tournament );
+	my $divisions  = unbless( $all->{ divisions } );
 
-	$divisions = unbless( $all->{ divisions } );
 	try {
 		$client->send({ json => { type => $request->{ type }, action => $request->{ action }, request => $copy, divisions => $divisions }});
 	} catch {
