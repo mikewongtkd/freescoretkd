@@ -117,13 +117,16 @@ sub broadcast_updated_users {
 # ============================================================
 sub client_health_check {
 # ============================================================
-	my $self  = shift;
-	my $ring  = shift;
-	my $group = shift;
+	my $self     = shift;
+	my $request  = shift;
+	my $progress = shift;
+	my $group    = shift;
+	my $client   = $self->{ _client };
+	my $ring     = $client->ring();
 
 	return unless $ring ne 'staging' && $group->changed();
 
-	my $request = { type => 'users', action => 'update', ring => $ring };
+	$request = { type => 'users', action => 'update', ring => $ring };
 	$self->broadcast_updated_users( $request, $progress, $group );
 }
 
@@ -158,7 +161,7 @@ sub handle_client_pong {
 	return unless $client->ping->pong( $ping->{ timestamp }, $pong->{ timestamp });
 
 	my $status    = $client->status();
-	my $request   = { type => 'users', action => 'update', ring => $ring, status => $status };
+	$request = { type => 'users', action => 'update', ring => $ring, status => $status };
 	$self->broadcast_updated_users( $request, $progress, $group );
 }
 
@@ -185,7 +188,7 @@ sub handle_client_report {
 	}
 	my $report = { devices => \@devices };
 	my $now       = (new Date::Manip::Date( 'now GMT' ))->printf( '%O' ) . 'Z';
-	my $request   = { type => 'users', action => 'report', ring => $ring };
+	$request = { type => 'users', action => 'report', ring => $ring };
 	my $response  = { type => 'users', action => 'update', time => $now, request => $request, report => $report };
 	$client->send( { json => $response });
 }
@@ -199,12 +202,13 @@ sub handle_server_stop_ping {
 	my $group     = shift;
 	my $client    = $self->{ _client };
 	my $user      = $client->description();
+	my $ring      = $client->ring();
 
 	print STDERR "$user requests server stop pinging them.\n" if $DEBUG;
 
 	$client->ping->quit();
 
-	my $request = { type => 'users', action => 'update', ring => $ring };
+	$request = { type => 'users', action => 'update', ring => $ring };
 	$self->broadcast_updated_users( $request, $progress, $group );
 }
 

@@ -1,7 +1,6 @@
 <?php 
 	$an_hour_ago = time() - 3600;
 	setcookie( 'judge', '', $an_hour_ago, '/' );
-	setcookie( 'role',  'admin', 0, '/' );
 	setcookie( 'ring',  '', $an_hour_ago, '/' );
 	include( "../../include/php/config.php" ); 
 
@@ -153,7 +152,7 @@
 				if( defined( ws )) { ws.close(); }
 				pendingMerge = null;
 
-				let url = '<?= $config->websocket( 'worldclass' ) ?>';
+				let url = '<?= $config->websocket( 'worldclass', 'staging', 'division manager' ) ?>';
 				if( target != 'staging' ) { url = url.replace( 'staging', target ); }
 				ws = new WebSocket( url );
 

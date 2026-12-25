@@ -71,7 +71,7 @@ websocket '/breaking/:tournament/:ring/:role' => sub {
 		catch { $client->send( { json => { error => "Error while processing request: $_\n", request => $request }}); };
 
 		# ===== HEALTH CHECK ON ALL CLIENTS
-		$manager->client_health_check( $ring, $client->group());
+		$manager->client_health_check( $request, $progress, $client->group());
 	});
 
 	# ----------------------------------------

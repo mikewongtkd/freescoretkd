@@ -10,7 +10,7 @@
 	}
 	include( '../../../session.php' );
 
-	$url  = $config->websocket( 'worldclass', $rnum, $jnum );
+	$url  = $config->websocket( 'worldclass', $rnum, "judge{$jnum}" );
 ?>
 <html>
 	<head>
