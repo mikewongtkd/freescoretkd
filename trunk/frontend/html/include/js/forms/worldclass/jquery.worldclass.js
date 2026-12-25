@@ -128,6 +128,7 @@ $.widget( "freescore.worldclass", {
 				network.reconnect++;
 				ws = new WebSocket( `${o.server}` ); 
 				
+				ws.onopen    = network.connect;
 				ws.onerror   = network.error;
 				ws.onmessage = network.message;
 				ws.onclose   = network.close;

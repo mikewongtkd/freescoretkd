@@ -108,6 +108,7 @@
 						let request  = update.request;
 						let delay    = (request.delay + 1) * 1000;
 						let division = new Division( update.division );
+						let refresh  = app.refresh;
 						refresh.athletes( division, true );
 						$( '.autopilot .status' ).addClass( 'btn-success' ).removeClass( 'btn-default' ).html( 'Showing Score' );
 						if( app.state.autopilot.timer ) { clearTimeout( app.state.autopilot.timer ); }

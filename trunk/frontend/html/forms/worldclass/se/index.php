@@ -108,8 +108,7 @@
 						return;
 					}
 					app.state.reconnect.attempt++;
-					let request = { type: 'division', action: 'read' };
-					app.network.on.reconnect().send( request );
+					app.on.connect( '<?= $url ?>' ).read.division();
 
 				}, app.state.reconnect.delay );
 			};

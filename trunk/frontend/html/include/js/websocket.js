@@ -135,6 +135,9 @@ FreeScore.WebSocket = class FSWebSocket {
 		if( this.rm === null ) {
 			this.rm = new FreeScore.ResponseManager( this.listener, this );
 			this.on           = {
+				close : handler => { this.ws.onclose = handler; },
+				error : handler => { this.ws.onerror = handler; },
+				open  : handler => { this.ws.onopen  = handler; },
 				heard : type => {
 					return this.rm.heard( type );
 				}
