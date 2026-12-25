@@ -61,6 +61,17 @@ websocket '/worldclass/:tournament/:ring/:role' => sub {
 		$request->{ ring }       = $ring;
 		$request->{ from }       = { cid => $client->cid(), role => $client->role()};
 
+		# Device reports and heartbeats only need the live registry.
+		if( $request->{ type } eq 'client' && $request->{ action } =~ /\A(?:pong|report)\z/ ) {
+			delete $request->{ ring_filter };
+			if( $request->{ action } eq 'report' && $security->enabled() ) {
+				$request->{ ring_filter } = sub { $security->authorized( $_[0] ) };
+			}
+			try { $manager->handle( $request, undef, $client->group() ); }
+			catch { $client->send( { json => { error => "$_" }} ); };
+			return;
+		}
+
 		# ===== READ PROGRESS
 		try   { 
 			$progress = new FreeScore::Forms::WorldClass( $tournament, $ring ); 

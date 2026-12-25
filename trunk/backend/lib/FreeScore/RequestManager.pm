@@ -173,6 +173,17 @@ sub handle_client_report {
 	my $ring      = $client->ring();
 
 	my $registry  = $client->registry();
+	my @devices;
+	for my $device ($registry->clients()) {
+		next unless $device->tournament() eq $client->tournament();
+		next if $request->{ ring_filter } && !$request->{ ring_filter }->( $device->ring() );
+		my $ping = $device->ping();
+		push @devices, {
+			%{ $device->status() }, ring => $device->ring(),
+			latency_ms => $ping->{ latency_ms }, pending => $ping->count()
+		};
+	}
+	my $report = { devices => \@devices };
 	my $now       = (new Date::Manip::Date( 'now GMT' ))->printf( '%O' ) . 'Z';
 	my $request   = { type => 'users', action => 'report', ring => $ring };
 	my $response  = { type => 'users', action => 'update', time => $now, request => $request, report => $report };

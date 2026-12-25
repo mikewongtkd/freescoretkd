@@ -3,6 +3,7 @@ use lib qw( /usr/local/freescore/lib );
 use base qw( Clone );
 use List::Util qw( sum );
 use Scalar::Util qw( weaken );
+use Time::HiRes qw( clock_gettime CLOCK_MONOTONIC );
 use Date::Manip::Date ();
 use Mojo::IOLoop;
 use Try::Tiny;
@@ -118,7 +119,10 @@ sub pong {
 	my $client    = $self->{ client };
 	return unless $client;
 
-	delete $self->{ sent }{ $server_ts } if( exists $self->{ sent }{ $server_ts });
+	my $sent = delete $self->{ sent }{ $server_ts };
+	if( defined $sent ) {
+		$self->{ latency_ms } = int( 1000 * (clock_gettime( CLOCK_MONOTONIC ) - $sent) + 0.5 );
+	}
 
 	try {
 		my $date1     = Date::Manip::Date->new( $server_ts );
@@ -176,7 +180,7 @@ sub start {
 		my $client = $self->{ client } or return $self->stop();
 		my $ws = $client->{ websocket } or return $self->stop();
 		my $now = Date::Manip::Date->new( 'now GMT' )->printf( '%O' ) . 'Z';
-		$self->{ sent }{ $now } = 1;
+		$self->{ sent }{ $now } = clock_gettime( CLOCK_MONOTONIC );
 
 		if( $self->count() >= 25 ) {
 			my $last = $self->last();
