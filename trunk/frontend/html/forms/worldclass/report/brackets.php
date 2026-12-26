@@ -194,7 +194,7 @@ h2, h3 {
 						let tables    = [];
 						let n         = division.athletes.length;
 						let rounds    = division.rounds.map( code => { let n = parseInt( code.replace( /^ro/i, '' )); return { code, name: code in named ? named[ code ] : `Round of ${2**n}`}; });
-						let letter    = division.description.match( /group/i ) ? division.name.at( -1 ).toUpperCase() : '';
+						let letter    = group ? division.name.at( -1 ).toUpperCase() : '';
 						
 						// ============================================================
 						// SINGLE ELIMINATION BRACKET TREE
@@ -334,20 +334,29 @@ h2, h3 {
 			var handle = {
 				tournament : {
 					read : update => {
-						let divisions = update.divisions.sort(( a, b ) => a.name.localeCompare( b.name ));
+						const groups = new Map();
+						const entries = update.divisions.map( division => {
+							const isGroup = /\bgroup\b/i.test( division.description ) && /[a-z]$/i.test( division.name );
+							const base = isGroup ? division.name.slice( 0, -1 ) : division.name;
+							return { division, isGroup, base };
+						});
+						const stages = new Map();
+						for( const { isGroup, base } of entries ) {
+							if( !isGroup ) stages.set( base.toLowerCase(), base );
+						}
+						const compare = ( a, b ) => a < b ? -1 : a > b ? 1 : 0;
+						const keyFor = entry => stages.get( entry.base.toLowerCase() ) ?? entry.base;
+						entries.sort(( a, b ) => compare( keyFor( a ), keyFor( b )) ||
+							compare( a.isGroup, b.isGroup ) || compare( a.division.name, b.division.name ));
+						for( const { division, isGroup, base } of entries ) {
+							if( !isGroup ) continue;
+							const key = base.toLowerCase();
+							if( !groups.has( key )) groups.set( key, [] );
+							groups.get( key ).push( division );
+						}
 						$( '#report-tabular' ).empty();
-						divisions.forEach( division => { 
-							let isgroup  = division.description.match( /group/i ) && division.name.match( /\w$/ );
-							let letter   = isgroup ? division.name.at( -1 ).toUpperCase() : '';
-							let groupdiv = division.name.slice( 0, -1 );
-							let group    = isgroup ? divisions.reduce(( acc, cur ) => { 
-								let regex = new RegExp( groupdiv, 'i' );
-								if( cur.name.match( regex )) { 
-									acc.push( cur ); 
-								}
-								return acc;
-							}, []) : null;
-							if( group ) group.sort(( a, b ) => { return a.name.localeCompare( b.name ); });
+						entries.forEach(({ division, isGroup, base }) => {
+							const group = isGroup ? groups.get( base.toLowerCase() ) : null;
 							display.results.table( division, group ); 
 						});
 					}
